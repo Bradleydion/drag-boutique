@@ -1,5 +1,6 @@
 // app/event/create/review.tsx
 import { Stack, router } from 'expo-router';
+import { CreateStepProgress } from '../../../components/CreateStepProgress';
 import { useMemo, useCallback, useState, useEffect } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { loadPerformers, getPerformers, type PerformerRecord } from '../../../lib/performerStore';
@@ -181,6 +182,7 @@ export default function CreateEvent_Review() {
       />
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        <CreateStepProgress step="review" />
         <Text style={{ color: C.textPrimary, fontSize: 22, fontWeight: '900' }}>Review your event</Text>
         <Text style={{ color: C.textMuted, marginTop: 6 }}>Make sure everything looks right before publishing.</Text>
 

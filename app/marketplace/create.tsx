@@ -1,9 +1,12 @@
 // app/marketplace/create.tsx
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { Stack, router } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -13,10 +16,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../../components/PrimaryButton';
-import { CATEGORY_META, ListingCategory, ListingCondition, ListingType, createListing } from '../../lib/marketplaceStore';
+import { CATEGORY_META, ListingCategory, ListingCondition, ListingType, createListing, uploadListingPhoto } from '../../lib/marketplaceStore';
 import { getEmail, getSession } from '../../lib/authStore';
 import { getRole } from '../../lib/userStore';
 import { colors } from '../../src/theme/colors';
+import { ProgressMeter } from '../../components/ProgressMeter';
 
 const CATEGORIES = Object.entries(CATEGORY_META) as [ListingCategory, { label: string; emoji: string }][];
 const CONDITIONS: { id: ListingCondition; label: string }[] = [
@@ -84,8 +88,35 @@ export default function CreateListingScreen() {
   const [ships, setShips] = useState(true);
   const [pickup, setPickup] = useState(false);
   const [tags, setTags] = useState('');
+  const [photos, setPhotos] = useState<{ uri: string; mimeType?: string | null }[]>([]);
+
+  const MAX_PHOTOS = 5;
+
+  async function addPhotos() {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Please allow photo library access to add photos of your item.');
+      return;
+    }
+    const room = MAX_PHOTOS - photos.length;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsMultipleSelection: room > 1,
+      selectionLimit: room,
+      allowsEditing: room === 1,
+      quality: 0.8,
+    });
+    if (!result.canceled) {
+      setPhotos(prev => [...prev, ...result.assets.map(a => ({ uri: a.uri, mimeType: a.mimeType }))].slice(0, MAX_PHOTOS));
+    }
+  }
+
+  function removePhoto(uri: string) {
+    setPhotos(prev => prev.filter(p => p.uri !== uri));
+  }
 
   function validate(): string | null {
+    if (photos.length === 0) return 'Add at least one photo of your item.';
     if (!title.trim()) return 'Title is required.';
     if (!description.trim()) return 'Description is required.';
     if (type === 'sale' && (!price || isNaN(Number(price)))) return 'Enter a valid price.';
@@ -95,12 +126,30 @@ export default function CreateListingScreen() {
 
   const [submitting, setSubmitting] = useState(false);
 
+  // Listing checklist — required items first, then the extras that help it sell.
+  const progressItems = [
+    { key: 'photo', label: 'Add photos', done: photos.length > 0, hint: 'the first one is the cover' },
+    { key: 'title', label: 'Give it a title', done: !!title.trim() },
+    { key: 'desc',  label: 'Describe it', done: description.trim().length >= 20, hint: 'size, condition, what makes it special' },
+    ...(type === 'commission' ? [] : [{ key: 'price', label: 'Set a price', done: !!price && !isNaN(Number(price)) }]),
+    { key: 'ship',  label: 'Choose shipping or pickup', done: ships || pickup },
+    { key: 'where', label: 'Add your city', done: !!location.trim(), hint: 'buyers near you can pick up' },
+    { key: 'tags',  label: 'Add a few tags', done: tags.split(',').some(t => t.trim()), hint: 'helps people find it in search' },
+  ];
+
   async function handleSubmit() {
     const err = validate();
     if (err) { Alert.alert('Missing info', err); return; }
 
     setSubmitting(true);
     try {
+      let imageUrls: string[];
+      try {
+        imageUrls = await Promise.all(photos.map(p => uploadListingPhoto(p.uri, p.mimeType)));
+      } catch {
+        Alert.alert('Photo upload failed', 'Check your connection and try again. Your listing has not been posted yet.');
+        return;
+      }
       await createListing({
         sellerId: email ?? 'guest',
         sellerName: displayName ?? email?.split('@')[0] ?? 'You',
@@ -111,7 +160,7 @@ export default function CreateListingScreen() {
         title: title.trim(),
         description: description.trim(),
         price: type === 'commission' ? 0 : Number(price),
-        imageUrls: ['https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=600'],
+        imageUrls,
         tags: tags.split(',').map(t => t.trim()).filter(Boolean),
         location: location.trim() || undefined,
         shipsNationwide: ships,
@@ -152,6 +201,7 @@ export default function CreateListingScreen() {
       <View style={{ flex: 1 }}>
 
         <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+          <ProgressMeter items={progressItems} title="Listing ready" doneMessage="Looks great — ready to publish. ✨" />
 
         <Text style={{ color: colors.textPrimary, fontSize: 22, fontWeight: '900', marginBottom: 4 }}>
           Create a Listing
@@ -159,6 +209,40 @@ export default function CreateListingScreen() {
         <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>
           Fill in the details and go live instantly.
         </Text>
+
+        {/* Photos */}
+        <Text style={labelStyle}>PHOTOS · {photos.length}/{MAX_PHOTOS}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingVertical: 8 }}>
+          {photos.map((p, i) => (
+            <View key={p.uri}>
+              <Image source={{ uri: p.uri }} style={{ width: 96, height: 96, borderRadius: 12, borderWidth: i === 0 ? 2 : 0, borderColor: colors.teal }} />
+              {i === 0 && (
+                <Text style={{ position: 'absolute', bottom: 4, left: 4, backgroundColor: colors.teal, color: colors.offWhite, fontSize: 10, fontWeight: '800', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' }}>
+                  COVER
+                </Text>
+              )}
+              <Pressable
+                onPress={() => removePhoto(p.uri)}
+                hitSlop={8}
+                accessibilityLabel="Remove photo"
+                style={{ position: 'absolute', top: -6, right: -6, backgroundColor: colors.navy, borderRadius: 12 }}
+              >
+                <Ionicons name="close-circle" size={24} color={colors.coral} />
+              </Pressable>
+            </View>
+          ))}
+          {photos.length < MAX_PHOTOS && (
+            <Pressable
+              onPress={addPhotos}
+              accessibilityRole="button"
+              accessibilityLabel="Add photos"
+              style={{ width: 96, height: 96, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Ionicons name="camera" size={28} color={colors.textMuted} />
+              <Text style={{ color: colors.teal, fontSize: 12, fontWeight: '700', marginTop: 4 }}>Add</Text>
+            </Pressable>
+          )}
+        </ScrollView>
 
         {/* Listing type */}
         <Text style={labelStyle}>LISTING TYPE</Text>

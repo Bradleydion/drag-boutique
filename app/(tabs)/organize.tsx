@@ -16,6 +16,8 @@ import { loadHostEvents, getHostEvents, deleteEvent, getActiveTicketCount, rollT
 import { supabase } from '../../lib/supabase';
 import { canCreateNewEvent } from '../../lib/subscriptionStore';
 import { colors } from '../../src/theme/colors';
+import { draftProgress, getDraft, hasDraft, hydrateDraft, resetDraft } from '../../lib/createEventStore';
+import { ProgressMeter } from '../../components/ProgressMeter';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -35,7 +37,8 @@ function isUpcoming(e: EventRecord) {
   return new Date(e.datetimeStart) >= new Date();
 }
 
-async function goToCreateEvent() {
+async function goToCreateEvent(path: string = '/event/create/basics') {
+  await hydrateDraft();
   const check = await canCreateNewEvent();
   if (!check.allowed) {
     Alert.alert(
@@ -48,7 +51,54 @@ async function goToCreateEvent() {
     );
     return;
   }
-  router.push('/event/create/basics');
+  router.push(path as any);
+}
+
+// ─── Unfinished draft ─────────────────────────────────────────────────────────
+// A show the host started but didn't publish. Shown above their events so the
+// half-done task stays in view until they finish or discard it.
+
+function DraftCard({ onDiscard }: { onDiscard: () => void }) {
+  const d = getDraft();
+  const { done, total, resume } = draftProgress();
+  return (
+    <View style={{
+      backgroundColor: colors.surface, borderRadius: 14, padding: 16, marginHorizontal: 16, marginBottom: 12,
+      borderWidth: 1, borderColor: colors.peach + '88',
+    }}>
+      <Text style={{ color: colors.peach, fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.8 }}>
+        Unfinished show
+      </Text>
+      <Text style={{ color: colors.textPrimary, fontSize: 17, fontWeight: '800', marginTop: 4, marginBottom: 12 }} numberOfLines={1}>
+        {d.title?.trim() || 'Untitled show'}
+      </Text>
+      <ProgressMeter
+        compact
+        title="Almost ready to publish"
+        items={Array.from({ length: total }, (_, i) => ({ key: String(i), label: '', done: i < done }))}
+        footer={`Pick up at ${resume.label}. Everything you entered is saved.`}
+      />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Pressable
+          onPress={() => goToCreateEvent(resume.path)}
+          style={{ flex: 1, backgroundColor: colors.coral, borderRadius: 12, paddingVertical: 11, alignItems: 'center' }}
+          accessibilityRole="button"
+        >
+          <Text style={{ color: colors.offWhite, fontWeight: '800' }}>Finish this show →</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => Alert.alert('Discard this draft?', 'Everything you entered for this show will be cleared.', [
+            { text: 'Keep it', style: 'cancel' },
+            { text: 'Discard', style: 'destructive', onPress: onDiscard },
+          ])}
+          style={{ paddingVertical: 11, paddingHorizontal: 14 }}
+          accessibilityRole="button"
+        >
+          <Text style={{ color: colors.textMuted, fontWeight: '700' }}>Discard</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 }
 
 // ─── Event Card ───────────────────────────────────────────────────────────────
@@ -239,6 +289,14 @@ export default function OrganizeTab() {
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refundCounts, setRefundCounts] = useState<Record<string, number>>({});
+  const [showDraft, setShowDraft] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (role !== 'host') return;
+      hydrateDraft().then(() => setShowDraft(hasDraft()));
+    }, [role]),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -342,7 +400,7 @@ export default function OrganizeTab() {
       }}>
         <Text style={{ color: colors.textPrimary, fontSize: 26, fontWeight: '900' }}>My Events</Text>
         <Pressable
-          onPress={goToCreateEvent}
+          onPress={() => goToCreateEvent()}
           style={{
             backgroundColor: colors.coral,
             borderRadius: 12,
@@ -357,6 +415,8 @@ export default function OrganizeTab() {
         </Pressable>
       </View>
 
+      {showDraft && <DraftCard onDiscard={() => { resetDraft(); setShowDraft(false); }} />}
+
       {loading ? (
         <ActivityIndicator color={colors.teal} style={{ marginTop: 60 }} />
       ) : events.length === 0 ? (
@@ -370,7 +430,7 @@ export default function OrganizeTab() {
             Create your first event and sell tickets directly through Sequins.
           </Text>
           <Pressable
-            onPress={goToCreateEvent}
+            onPress={() => goToCreateEvent()}
             style={{
               backgroundColor: colors.coral,
               borderRadius: 14,

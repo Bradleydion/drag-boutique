@@ -1,7 +1,7 @@
 // app/marketplace/[id].tsx
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useStripe } from '@stripe/stripe-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -22,6 +22,8 @@ import { goBack } from '../../lib/nav';
 
 export default function ListingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { width: screenWidth } = useWindowDimensions();
+  const [photoIndex, setPhotoIndex] = useState(0);
   const listing = getListing(id);
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const [buying, setBuying] = useState(false);
@@ -133,12 +135,29 @@ export default function ListingDetail() {
       }} />
       <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
 
-        {/* Hero image */}
-        <Image
-          source={{ uri: listing.imageUrls[0] }}
-          style={{ width: '100%', height: 280 }}
-          resizeMode="cover"
-        />
+        {/* Photos — swipe through when the seller added more than one */}
+        <ScrollView
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={e => setPhotoIndex(Math.round(e.nativeEvent.contentOffset.x / screenWidth))}
+        >
+          {(listing.imageUrls.length ? listing.imageUrls : [undefined]).map((uri, i) => (
+            <Image
+              key={uri ?? i}
+              source={uri ? { uri } : undefined}
+              style={{ width: screenWidth, height: 280, backgroundColor: colors.surface }}
+              resizeMode="cover"
+            />
+          ))}
+        </ScrollView>
+        {listing.imageUrls.length > 1 && (
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 8 }}>
+            {listing.imageUrls.map((_, i) => (
+              <View key={i} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: i === photoIndex ? colors.teal : colors.border }} />
+            ))}
+          </View>
+        )}
 
         <View style={{ padding: 20 }}>
 

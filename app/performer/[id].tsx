@@ -6,6 +6,7 @@ import { isGuest, getSession } from '@/lib/authStore';
 import {
   fetchPerformerById,
   fetchPerformerUpcomingShows,
+  loadTalentRoles,
   type PerformerRecord,
   type UpcomingShow,
 } from '@/lib/performerStore';
@@ -21,8 +22,10 @@ import { sharePerformer } from '@/lib/share';
 import { ReportBlockMenu } from '@/components/ReportBlockMenu';
 import { useStripe } from '@stripe/stripe-react-native';
 import * as Linking from 'expo-linking';
-import { Link, Stack, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Link, Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ProgressMeter } from '@/components/ProgressMeter';
+import { performerProgressItems } from '@/lib/profileCompletion';
 import {
   ActivityIndicator,
   Alert,
@@ -74,6 +77,16 @@ export default function PerformerProfile() {
 
   const currentUserId = getSession()?.user?.id;
   const isOwner = !!performer?.userId && performer.userId === currentUserId;
+  const [rolesCount, setRolesCount] = useState<number | undefined>(undefined);
+
+  // Owner coming back from Edit: refresh so the progress bar reflects the save.
+  useFocusEffect(
+    useCallback(() => {
+      if (!id || !isOwner) return;
+      fetchPerformerById(id).then(p => { if (p) setPerformer(p); });
+      loadTalentRoles(id).then(r => setRolesCount(r.length)).catch(() => {});
+    }, [id, isOwner]),
+  );
 
   useEffect(() => {
     if (!id) return;
@@ -416,6 +429,24 @@ export default function PerformerProfile() {
 
           {isOwner && (
             <View style={{ marginTop: 20, gap: 10 }}>
+              <ProgressMeter
+                title="Finish your profile"
+                showChecklist
+                doneMessage="Your profile is complete — hosts and fans see the full picture. ✨"
+                items={performerProgressItems(
+                  {
+                    stageName: p.stageName,
+                    photo: !!p.photoUrl,
+                    bio: p.bio,
+                    bookingInfo: p.bookingInfo,
+                    instagramUrl: p.instagramUrl,
+                    tiktokUrl: p.tiktokUrl,
+                    websiteUrl: p.websiteUrl,
+                    rolesCount,
+                  },
+                  () => router.push(`/performer/${p.id}/edit` as any),
+                )}
+              />
               <PrimaryButton
                 title="✏️ Edit My Profile"
                 onPress={() => router.push(`/performer/${p.id}/edit` as any)}

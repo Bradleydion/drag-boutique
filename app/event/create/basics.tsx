@@ -3,6 +3,7 @@
 // Requires: npx expo install expo-image-picker
 //
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { CreateStepProgress } from '../../../components/CreateStepProgress';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { PrimaryButton } from '../../../components/PrimaryButton';
@@ -168,6 +169,7 @@ export default function CreateEvent_Basics() {
 
 
         <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
+        <CreateStepProgress step="basics" />
         <Text style={{ color: C.textPrimary, fontSize: 22, fontWeight: '900' }}>Event basics</Text>
         <Text style={{ color: C.textMuted, marginTop: 4 }}>
           These details appear on the public event page.

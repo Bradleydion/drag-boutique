@@ -215,12 +215,17 @@ export async function loadMyPerformerProfile(): Promise<PerformerRecord | null> 
   const session = getSession();
   if (!session || isGuest()) return null;
 
-  const { data, error } = await supabase
+  // Oldest first + limit(1) instead of maybeSingle(): if an account ever ends
+  // up with two rows, maybeSingle() errors and the app wrongly decides the user
+  // has NO profile — which shows "Create Talent Profile" and invites a third.
+  const { data: rows, error } = await supabase
     .from('performers')
     .select('*')
     .eq('user_id', session.user.id)
-    .maybeSingle();
+    .order('created_at', { ascending: true })
+    .limit(1);
 
+  const data = rows?.[0];
   if (error || !data) return null;
 
   const record = rowToPerformer(data);
@@ -232,6 +237,34 @@ export async function loadMyPerformerProfile(): Promise<PerformerRecord | null> 
 }
 
 // ─── Mutations ────────────────────────────────────────────────────────────────
+
+// ─── Duplicate guard ─────────────────────────────────────────────────────────
+// The database refuses a second profile per account and any stage name that
+// matches an existing one (case, spaces, punctuation and accents ignored) —
+// see supabase/migrations/20261207_unique_performer_names.sql.
+
+export type StageNameStatus = 'available' | 'taken' | 'unclaimed' | 'unknown';
+
+/** Live check while someone types a stage name. 'unknown' = couldn't check (offline). */
+export async function checkStageName(name: string, excludeId?: string): Promise<StageNameStatus> {
+  if (!name.trim()) return 'unknown';
+  const { data, error } = await supabase.rpc('stage_name_status', {
+    p_name: name.trim(),
+    p_exclude_id: excludeId ?? null,
+  });
+  if (error || typeof data !== 'string') return 'unknown';
+  return data as StageNameStatus;
+}
+
+/** Strip the machine-readable prefix the database puts on its guard errors. */
+export function friendlyProfileError(message: string): string {
+  const m = message.match(/(STAGE_NAME_TAKEN|STAGE_NAME_UNCLAIMED|ONE_PROFILE_PER_ACCOUNT|STAGE_NAME_REQUIRED):\s*(.*)$/s);
+  return m ? m[2] : message;
+}
+
+export function isDuplicateProfileError(message: string): boolean {
+  return /ONE_PROFILE_PER_ACCOUNT|already have a talent profile/i.test(message);
+}
 
 /** Create a brand new performer profile for the current user. */
 export async function createPerformerProfile(input: {
@@ -249,6 +282,10 @@ export async function createPerformerProfile(input: {
 }): Promise<PerformerRecord> {
   const session = getSession();
   if (!session || isGuest()) throw new Error('Must be signed in to create a profile.');
+
+  // Never create a second profile for the same account.
+  const existing = await loadMyPerformerProfile();
+  if (existing) throw new Error('You already have a talent profile. Edit that one instead of making a new one.');
 
   let photoUrl: string | undefined;
   if (input.photoLocalUri) {
@@ -283,7 +320,7 @@ export async function createPerformerProfile(input: {
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyProfileError(error.message));
 
   const record = rowToPerformer(data);
   _performers = [record, ..._performers];
@@ -345,7 +382,7 @@ export async function updatePerformerProfile(
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyProfileError(error.message));
 
   const record = rowToPerformer(data);
   const idx = _performers.findIndex(p => p.id === id);

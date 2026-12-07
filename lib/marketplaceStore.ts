@@ -238,6 +238,25 @@ export function listingsLoaded(): boolean {
 
 // ── Mutations ─────────────────────────────────────────────────────────────────
 
+/**
+ * Upload one Shop photo to listing-photos/<seller's user id>/<file>.
+ * Storage rules only let a seller write inside their own folder.
+ */
+export async function uploadListingPhoto(localUri: string, mimeType?: string | null): Promise<string> {
+  const session = getSession();
+  if (!session) throw new Error('Must be signed in to upload photos.');
+  const type = mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+  const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/heic' ? 'heic' : 'jpg';
+  const path = `${session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+
+  // React Native has no blob() — upload an ArrayBuffer.
+  const res = await fetch(localUri);
+  const buf = await res.arrayBuffer();
+  const { error } = await supabase.storage.from('listing-photos').upload(path, buf, { contentType: type, upsert: false });
+  if (error) throw new Error(`Photo upload failed: ${error.message}`);
+  return supabase.storage.from('listing-photos').getPublicUrl(path).data.publicUrl;
+}
+
 export async function createListing(
   data: Omit<Listing, 'id' | 'createdAt' | 'sold'>,
 ): Promise<Listing> {

@@ -21,8 +21,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { RolePicker, type SelectedRole } from '../../../components/RolePicker';
 import {
+  checkStageName,
   fetchPerformerById,
   updatePerformerProfile,
+  type StageNameStatus,
   loadTalentRoles,
   saveTalentRoles,
   type PerformerRecord,
@@ -34,6 +36,8 @@ import { purchaseBoost, isCurrentlyPromoted, PROMOTION_PRICE_LABEL, PROMOTION_DA
 import { useStripe } from '@stripe/stripe-react-native';
 import { colors as C } from '../../../src/theme/colors';
 import { goBack } from '../../../lib/nav';
+import { ProgressMeter } from '../../../components/ProgressMeter';
+import { performerProgressItems } from '../../../lib/profileCompletion';
 
 export default function EditPerformerProfile() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -59,6 +63,7 @@ export default function EditPerformerProfile() {
   const [photoUri,          setPhotoUri]          = useState<string | undefined>();
   const [existingPhotoUrl,  setExistingPhotoUrl]  = useState<string | undefined>();
   const [selectedRoles,     setSelectedRoles]     = useState<SelectedRole[]>([]);
+  const [nameStatus,        setNameStatus]        = useState<StageNameStatus>('unknown');
 
   const GOLD = '#F59E0B';
 
@@ -178,6 +183,16 @@ export default function EditPerformerProfile() {
 
   const displayPhoto = photoUri ?? existingPhotoUrl;
 
+  const progressItems = performerProgressItems({
+    stageName, photo: !!displayPhoto, bio, bookingInfo, instagramUrl, tiktokUrl, websiteUrl,
+    rolesCount: selectedRoles.length,
+  });
+
+  async function onStageNameBlur() {
+    if (!stageName.trim()) return;
+    setNameStatus(await checkStageName(stageName, id));
+  }
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.navy }}>
       <Stack.Screen
@@ -194,6 +209,8 @@ export default function EditPerformerProfile() {
 
 
         <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
+
+        <ProgressMeter items={progressItems} title="Profile strength" />
 
         {/* ── Profile photo ─────────────────────────────────────────────── */}
         <View style={{ alignItems: 'center', marginBottom: 28 }}>
@@ -223,11 +240,18 @@ export default function EditPerformerProfile() {
         <Text style={labelStyle}>Stage Name *</Text>
         <TextInput
           value={stageName}
-          onChangeText={setStageName}
+          onChangeText={v => { setStageName(v); setNameStatus('unknown'); }}
+          onBlur={onStageNameBlur}
           placeholder="Your stage name"
           placeholderTextColor={C.textMuted}
+          autoCorrect={false}
           style={inputStyle}
         />
+        {(nameStatus === 'taken' || nameStatus === 'unclaimed') && (
+          <Text style={{ color: C.coral, fontSize: 12, marginTop: 4 }}>
+            Another profile already uses that name. Pick a different spelling.
+          </Text>
+        )}
 
         <View style={{ height: 14 }} />
         <Text style={labelStyle}>Bio</Text>

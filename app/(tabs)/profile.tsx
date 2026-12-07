@@ -19,7 +19,9 @@ import { getPayoutAccount, loadPayoutAccount, type PayoutAccount } from '../../l
 import { getSubscription, loadSubscription, isPro } from '../../lib/subscriptionStore';
 import { getTickets, loadTickets, type Ticket } from '../../lib/ticketStore';
 import { deleteListing, getMyListings, loadListings, markSold, type Listing } from '../../lib/marketplaceStore';
-import { loadMyPerformerProfile, fetchPerformerById, type PerformerRecord } from '../../lib/performerStore';
+import { loadMyPerformerProfile, fetchPerformerById, loadTalentRoles, type PerformerRecord } from '../../lib/performerStore';
+import { progressPercent } from '../../components/ProgressMeter';
+import { performerProgressItems } from '../../lib/profileCompletion';
 import { loadEvents, loadPerformerEvents, loadHostEvents, getHostEvents, type EventRecord } from '../../lib/eventsStore';
 import { clearRole, getRole } from '../../lib/userStore';
 import { colors } from '../../src/theme/colors';
@@ -68,6 +70,19 @@ function getInitials(name?: string, email?: string): string {
   return '??';
 }
 
+// "Bussy Syrup · 67% done — next: add a profile photo". Keeps the unfinished
+// profile in view every time they open the Profile tab (Zeigarnik effect).
+function profileSublabel(p: PerformerRecord, rolesCount?: number): string {
+  const items = performerProgressItems({
+    stageName: p.stageName, photo: !!p.photoUrl, bio: p.bio, bookingInfo: p.bookingInfo,
+    instagramUrl: p.instagramUrl, tiktokUrl: p.tiktokUrl, websiteUrl: p.websiteUrl, rolesCount,
+  });
+  const pct = progressPercent(items);
+  const next = items.find(i => !i.done);
+  if (!next || rolesCount === undefined) return p.stageName;
+  return `${p.stageName} · ${pct}% done — next: ${next.label.toLowerCase()}`;
+}
+
 export default function ProfileTab() {
   const email = getEmail();
   const guest = isGuest();
@@ -89,6 +104,7 @@ export default function ProfileTab() {
   const [myTickets,        setMyTickets]        = useState<Ticket[]>([]);
   const [myListings,       setMyListings]       = useState<Listing[]>([]);
   const [myArtistProfile,  setMyArtistProfile]  = useState<PerformerRecord | null>(null);
+  const [myRolesCount,     setMyRolesCount]     = useState<number | undefined>(undefined);
   const [myUpcomingShows,  setMyUpcomingShows]  = useState<EventRecord[]>([]);
   const [myHostEvents,     setMyHostEvents]     = useState<EventRecord[]>([]);
   const [followedProfiles, setFollowedProfiles] = useState<PerformerRecord[]>([]);
@@ -122,12 +138,16 @@ export default function ProfileTab() {
         }
         if (role === 'host') {
           // Artist-hosts can also have a performer page.
-          loadMyPerformerProfile().then(profile => setMyArtistProfile(profile));
+          loadMyPerformerProfile().then(profile => {
+            setMyArtistProfile(profile);
+            if (profile) loadTalentRoles(profile.id).then(r => setMyRolesCount(r.length)).catch(() => {});
+          });
         }
         if (role === 'artist') {
           loadMyPerformerProfile().then(profile => {
             setMyArtistProfile(profile);
             if (profile) {
+              loadTalentRoles(profile.id).then(r => setMyRolesCount(r.length)).catch(() => {});
               loadPerformerEvents(profile.id).then(shows => setMyUpcomingShows(shows.slice(0, 5)));
             } else {
               setMyUpcomingShows([]);
@@ -395,7 +415,7 @@ export default function ProfileTab() {
             const sublabel = isMyTickets && myTickets.length > 0
               ? `${myTickets.length} ticket${myTickets.length === 1 ? '' : 's'} purchased`
               : isPerformerProfile && myArtistProfile
-              ? myArtistProfile.stageName
+              ? profileSublabel(myArtistProfile, myRolesCount)
               : isPerformerProfile && !myArtistProfile
               ? 'Tap to create your public talent page'
               : isBookings && myArtistProfile

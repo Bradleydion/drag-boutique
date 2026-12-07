@@ -5,11 +5,12 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Stack, router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -22,7 +23,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { RolePicker, type SelectedRole } from '../../components/RolePicker';
 import { getSession, isGuest, updateDisplayName } from '../../lib/authStore';
-import { createPerformerProfile, saveTalentRoles } from '../../lib/performerStore';
+import { ProgressMeter } from '../../components/ProgressMeter';
+import {
+  checkStageName,
+  createPerformerProfile,
+  isDuplicateProfileError,
+  loadMyPerformerProfile,
+  saveTalentRoles,
+  type StageNameStatus,
+} from '../../lib/performerStore';
+import { performerProgressItems } from '../../lib/profileCompletion';
 import { colors as C } from '../../src/theme/colors';
 
 // Commission categories — shown as chips when "Accept Commissions" is toggled on.
@@ -53,11 +63,57 @@ export default function CreateArtistProfile() {
   const [phone,             setPhone]             = useState('');
   const [photoUri,          setPhotoUri]          = useState<string | undefined>();
   const [selectedRoles,     setSelectedRoles]     = useState<SelectedRole[]>([]);
+  const [nameStatus,        setNameStatus]        = useState<StageNameStatus>('unknown');
+  const [checkingExisting,  setCheckingExisting]  = useState(true);
+  const nameCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // True if the user is a guest or has no active Supabase session.
   // Supabase INSERT policies require authenticated; we gate the form rather than
   // letting them fill everything out and hit an error on submit.
   const needsAuth = !getSession() || isGuest();
+
+  // One profile per account: if this account already has one, send them to it
+  // instead of letting them build a duplicate.
+  useEffect(() => {
+    if (needsAuth) { setCheckingExisting(false); return; }
+    loadMyPerformerProfile()
+      .then(existing => {
+        if (existing) {
+          router.replace(`/performer/${existing.id}` as any);
+          Alert.alert('You already have a profile', `Your talent profile “${existing.stageName}” is here — you can edit it any time.`);
+        }
+      })
+      .finally(() => setCheckingExisting(false));
+  }, [needsAuth]);
+
+  // Check the stage name a moment after they stop typing.
+  function onStageNameChange(v: string) {
+    setStageName(v);
+    setNameStatus('unknown');
+    if (nameCheckTimer.current) clearTimeout(nameCheckTimer.current);
+    if (!v.trim()) return;
+    nameCheckTimer.current = setTimeout(() => {
+      checkStageName(v).then(setNameStatus);
+    }, 450);
+  }
+
+  function claimExistingProfile() {
+    const subject = encodeURIComponent(`Claim my Sequins profile: ${stageName.trim()}`);
+    const body = encodeURIComponent(`Hi! I'm ${stageName.trim()} and I'd like to claim my profile. My Instagram is: `);
+    Linking.openURL(`mailto:bradleydion@thebradleyproject.com?subject=${subject}&body=${body}`)
+      .catch(() => Alert.alert('Claim your profile', 'Email bradleydion@thebradleyproject.com with your stage name and Instagram, and we’ll hand it over.'));
+  }
+
+  const progressItems = performerProgressItems({
+    stageName,
+    photo: !!photoUri,
+    bio,
+    bookingInfo,
+    instagramUrl,
+    tiktokUrl,
+    websiteUrl,
+    rolesCount: selectedRoles.length,
+  });
 
   function toggleCommissionType(id: string) {
     setCommissionTypes(prev =>
@@ -90,6 +146,21 @@ export default function CreateArtistProfile() {
     }
     if (!stageName.trim()) {
       Alert.alert('Required', 'Stage name is required.');
+      return;
+    }
+    const status = nameStatus === 'unknown' ? await checkStageName(stageName) : nameStatus;
+    if (status === 'taken') {
+      Alert.alert('That name is taken', `“${stageName.trim()}” is already on Sequins. If that's you, sign in with the account you used before — or email us and we'll sort it out.`, [
+        { text: 'OK', style: 'cancel' },
+        { text: 'Email Sequins', onPress: claimExistingProfile },
+      ]);
+      return;
+    }
+    if (status === 'unclaimed') {
+      Alert.alert('Is this you?', `We already listed “${stageName.trim()}” from public info. Claim it instead of making a new one — it's free.`, [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Claim it', onPress: claimExistingProfile },
+      ]);
       return;
     }
     setSaving(true);
@@ -128,7 +199,15 @@ export default function CreateArtistProfile() {
         { text: 'View My Profile', onPress: () => router.replace(`/performer/${profile.id}` as any) },
       ]);
     } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not create profile. Please try again.');
+      const msg: string = e?.message ?? 'Could not create profile. Please try again.';
+      if (isDuplicateProfileError(msg)) {
+        const existing = await loadMyPerformerProfile().catch(() => null);
+        Alert.alert('You already have a profile', msg, existing
+          ? [{ text: 'Go to my profile', onPress: () => router.replace(`/performer/${existing.id}` as any) }]
+          : undefined);
+      } else {
+        Alert.alert('Error', msg);
+      }
     } finally {
       setSaving(false);
     }
@@ -152,6 +231,15 @@ export default function CreateArtistProfile() {
   function goBack() {
     if (router.canGoBack()) router.back();
     else router.replace('/(tabs)/profile' as any);
+  }
+
+  if (checkingExisting) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: C.navy, alignItems: 'center', justifyContent: 'center' }}>
+        <Stack.Screen options={{ title: 'Create Talent Profile', headerStyle: { backgroundColor: C.navy }, headerTitleStyle: { color: C.textPrimary } }} />
+        <ActivityIndicator color={C.teal} />
+      </SafeAreaView>
+    );
   }
 
   return (
@@ -210,9 +298,11 @@ export default function CreateArtistProfile() {
           <Text style={{ color: C.textPrimary, fontSize: 22, fontWeight: '900' }}>
             Build your talent profile
           </Text>
-          <Text style={{ color: C.textMuted, marginTop: 4, marginBottom: 24, lineHeight: 20 }}>
+          <Text style={{ color: C.textMuted, marginTop: 4, marginBottom: 16, lineHeight: 20 }}>
             Your public page where fans can follow you, hosts can book you, and everyone can find your upcoming shows.
           </Text>
+
+          <ProgressMeter items={progressItems} title="Profile strength" />
 
           {/* ── Profile photo ─────────────────────────────────────────── */}
           <View style={{ alignItems: 'center', marginBottom: 28 }}>
@@ -247,11 +337,27 @@ export default function CreateArtistProfile() {
           <Text style={labelStyle}>Stage Name *</Text>
           <TextInput
             value={stageName}
-            onChangeText={setStageName}
+            onChangeText={onStageNameChange}
             placeholder="Your stage name"
             placeholderTextColor={C.textMuted}
-            style={inputStyle}
+            autoCorrect={false}
+            style={[inputStyle, (nameStatus === 'taken' || nameStatus === 'unclaimed') && { borderWidth: 1, borderColor: C.coral }]}
           />
+          {nameStatus === 'available' && (
+            <Text style={{ color: C.success, fontSize: 12, marginTop: 4 }}>✓ That name is available</Text>
+          )}
+          {nameStatus === 'taken' && (
+            <Text style={{ color: C.coral, fontSize: 12, marginTop: 4 }}>
+              That name is already on Sequins. If it's you, sign in with your original account.
+            </Text>
+          )}
+          {nameStatus === 'unclaimed' && (
+            <Pressable onPress={claimExistingProfile}>
+              <Text style={{ color: C.coral, fontSize: 12, marginTop: 4 }}>
+                We already listed this name. Is it you? <Text style={{ color: C.teal, fontWeight: '700' }}>Claim it →</Text>
+              </Text>
+            </Pressable>
+          )}
 
           <View style={{ height: 14 }} />
           <Text style={labelStyle}>Bio</Text>
