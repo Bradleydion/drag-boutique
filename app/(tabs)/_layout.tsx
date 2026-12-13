@@ -6,6 +6,7 @@ import { IconSymbol } from '../../components/ui/IconSymbol';
 import { colors } from '../../src/theme/colors';
 import { loadNotifications, getUnreadCount } from '../../lib/notificationsStore';
 import { getEffectiveRole, subscribeToRoleChanges } from '../../lib/userStore';
+import { WhatsNewSheet } from '../../components/WhatsNewSheet';
 
 export default function TabLayout() {
   const [unread, setUnread] = useState(0);
@@ -61,6 +62,8 @@ export default function TabLayout() {
   }
 
   return (
+    <>
+    <WhatsNewSheet />
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: colors.teal,
@@ -132,5 +135,6 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+    </>
   );
 }
