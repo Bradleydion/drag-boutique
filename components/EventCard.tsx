@@ -9,7 +9,9 @@ import { colors } from '../src/theme/colors';
 const GOLD = '#F59E0B';
 const GOLD_LIGHT = '#FDE68A';
 
-export function EventCard({ event }: { event: EventRecord }) {
+/** `compact` = the smaller card used in horizontal rows (e.g. Discover's Following row). */
+export function EventCard({ event, compact = false }: { event: EventRecord; compact?: boolean }) {
+  const imageHeight = compact ? 110 : 180;
   const promoted = isCurrentlyPromoted(event.isPromoted, event.promotedUntil);
   const price = event.ticketing?.price ?? 0;
   const venueName = event.venue?.name ?? '';
@@ -34,10 +36,10 @@ export function EventCard({ event }: { event: EventRecord }) {
       }}
     >
       {event.imageUrl ? (
-        <Image source={{ uri: event.imageUrl }} style={{ width: '100%', height: 180 }} />
+        <Image source={{ uri: event.imageUrl }} style={{ width: '100%', height: imageHeight }} />
       ) : (
-        <View style={{ width: '100%', height: 180, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontSize: 48 }}>🎭</Text>
+        <View style={{ width: '100%', height: imageHeight, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: compact ? 32 : 48 }}>🎭</Text>
         </View>
       )}
 
@@ -71,20 +73,22 @@ export function EventCard({ event }: { event: EventRecord }) {
         </Text>
       </View>
 
-      <View style={{ padding: 14 }}>
+      <View style={{ padding: compact ? 10 : 14 }}>
         <Text style={{
           color: promoted ? GOLD_LIGHT : colors.textPrimary,
-          fontSize: 20,
+          fontSize: compact ? 15 : 20,
           fontWeight: '800',
-        }}>
+        }} numberOfLines={compact ? 2 : undefined}>
           {event.title}
         </Text>
         <Text style={{ color: colors.accent, marginTop: 6, fontSize: 13, fontWeight: '600' }}>
           {dateStr}{venueName ? ` · ${venueName}` : ''}
         </Text>
-        <Text style={{ color: colors.textSecondary, marginTop: 8, fontSize: 14, lineHeight: 20 }} numberOfLines={2}>
-          {event.description}
-        </Text>
+        {!compact && (
+          <Text style={{ color: colors.textSecondary, marginTop: 8, fontSize: 14, lineHeight: 20 }} numberOfLines={2}>
+            {event.description}
+          </Text>
+        )}
         <View style={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text style={{ color: promoted ? GOLD : colors.teal, fontSize: 13, fontWeight: '700' }}>
             {location}
