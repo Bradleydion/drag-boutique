@@ -1,12 +1,16 @@
 // app/(tabs)/discover.tsx
 // Live event feed from Supabase — promoted events float first,
 // city filter derived from real data, following feed wired to performer IDs.
+// 1.2.0: "near you" — location prompt, nearest-first, search an area + distance,
+// searchable city picker (replaces the city pill row, which doesn't scale).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -25,6 +29,22 @@ import { isCurrentlyPromoted } from '@/lib/promotionStore';
 import { isGuest } from '@/lib/authStore';
 import { filterBlockedEvents, filterBlockedPerformers, loadModeration } from '@/lib/moderationStore';
 import { getRole } from '@/lib/userStore';
+import {
+  RADIUS_OPTIONS,
+  dismissPrompt,
+  distanceMiles,
+  formatMiles,
+  getDeviceArea,
+  getSavedArea,
+  getSavedRadius,
+  hasLocationPermission,
+  saveArea,
+  saveRadius,
+  searchArea,
+  wasPromptDismissed,
+  type Area,
+  type Radius,
+} from '@/lib/locationStore';
 import { colors } from '../../src/theme/colors';
 
 const FAN_NUDGE_KEY = '@sequins/fanNudgeDismissed';
@@ -34,12 +54,18 @@ type DiscoverMode = 'events' | 'talent' | 'both';
 // ─── Filter types ─────────────────────────────────────────────────────────────
 
 type DateFilter = 'all' | 'this-week' | 'this-month';
-type SortBy     = 'date' | 'price-asc' | 'price-desc';
+type SortBy     = 'nearest' | 'date' | 'price-asc' | 'price-desc';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function startOfDay(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/** Miles from the chosen area to the event's venue, or null if either is unknown. */
+function eventDistance(e: EventRecord, area: Area | null): number | null {
+  if (!area || typeof e.venue?.lat !== 'number' || typeof e.venue?.lng !== 'number') return null;
+  return distanceMiles(area, { lat: e.venue.lat, lng: e.venue.lng });
 }
 
 function filterAndSort(
@@ -48,12 +74,16 @@ function filterAndSort(
   city: string,
   dateFilter: DateFilter,
   sortBy: SortBy,
+  area: Area | null,
+  radius: Radius,
 ): EventRecord[] {
   const now = Date.now();
   const todayStart = startOfDay(new Date());
   const weekEnd  = todayStart + 7  * 86_400_000;
   const monthEnd = todayStart + 30 * 86_400_000;
   const q = query.toLowerCase().trim();
+  const dist = new Map<string, number | null>();
+  for (const e of allEvents) dist.set(e.id, eventDistance(e, area));
 
   const filtered = allEvents.filter(e => {
     if (!e.datetimeStart || new Date(e.datetimeStart).getTime() < now) return false;
@@ -73,6 +103,10 @@ function filterAndSort(
     if (city !== 'All Cities') {
       const evCity = [e.venue?.city, e.venue?.state].filter(Boolean).join(', ');
       if (evCity !== city) return false;
+    } else if (area && radius !== 'any') {
+      // Distance filter only applies when no specific city is picked.
+      const d = dist.get(e.id);
+      if (d == null || d > radius) return false;
     }
 
     const t = new Date(e.datetimeStart).getTime();
@@ -81,6 +115,9 @@ function filterAndSort(
 
     return true;
   });
+
+  const byDate = (a: EventRecord, b: EventRecord) =>
+    new Date(a.datetimeStart!).getTime() - new Date(b.datetimeStart!).getTime();
 
   // Promoted always float to top (only while the paid boost hasn't expired);
   // within each group apply user's sort
@@ -91,7 +128,16 @@ function filterAndSort(
     if (!aPromoted && bPromoted) return 1;
     if (sortBy === 'price-asc')  return (a.ticketing?.price ?? 0) - (b.ticketing?.price ?? 0);
     if (sortBy === 'price-desc') return (b.ticketing?.price ?? 0) - (a.ticketing?.price ?? 0);
-    return new Date(a.datetimeStart!).getTime() - new Date(b.datetimeStart!).getTime();
+    if (sortBy === 'nearest' && area) {
+      const da = dist.get(a.id), db = dist.get(b.id);
+      if (da == null && db != null) return 1;
+      if (db == null && da != null) return -1;
+      if (da != null && db != null) {
+        // Shows within ~2 mi of each other count as "same spot" — soonest first.
+        if (Math.abs(da - db) > 2) return da - db;
+      }
+    }
+    return byDate(a, b);
   });
 }
 
@@ -133,6 +179,82 @@ export default function Discover() {
   const [city,       setCity]       = useState('All Cities');
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [sortBy,     setSortBy]     = useState<SortBy>('date');
+
+  // ── Near you ──
+  const [area,       setArea]       = useState<Area | null>(null);
+  const [radius,     setRadius]     = useState<Radius>(50);
+  const [promptHidden, setPromptHidden] = useState(true);
+  const [locNote,    setLocNote]    = useState<string | null>(null);
+  const [locBusy,    setLocBusy]    = useState(false);
+  const [sheetOpen,  setSheetOpen]  = useState(false);
+  const [areaQuery,  setAreaQuery]  = useState('');
+  const [areaError,  setAreaError]  = useState<string | null>(null);
+  const [cityQuery,  setCityQuery]  = useState('');
+
+  useEffect(() => {
+    (async () => {
+      const [saved, savedRadius, dismissed] = await Promise.all([
+        getSavedArea(), getSavedRadius(), wasPromptDismissed(),
+      ]);
+      setRadius(savedRadius);
+      if (saved) { setArea(saved); setSortBy('nearest'); }
+      setPromptHidden(dismissed || !!saved);
+      // If they chose "my location" before and still allow it, refresh quietly.
+      if (saved?.source === 'device' && await hasLocationPermission()) {
+        const r = await getDeviceArea(false);
+        if (r.ok) { setArea(r.area); saveArea(r.area); }
+      }
+    })();
+  }, []);
+
+  function applyArea(next: Area) {
+    setArea(next);
+    saveArea(next);
+    setCity('All Cities');
+    setSortBy('nearest');
+    setPromptHidden(true);
+    setLocNote(null);
+  }
+
+  async function useMyLocation() {
+    setLocBusy(true);
+    const r = await getDeviceArea(true);
+    setLocBusy(false);
+    if (r.ok) { applyArea(r.area); setSheetOpen(false); return; }
+    setLocNote(
+      r.reason === 'blocked'
+        ? 'Location is turned off for Sequins. You can turn it on in Settings, or search a city or ZIP instead.'
+        : r.reason === 'denied'
+          ? 'No problem. You can search a city or ZIP code instead.'
+          : 'We couldn’t get your location right now. Try searching a city or ZIP code.',
+    );
+  }
+
+  async function runAreaSearch() {
+    setAreaError(null);
+    setLocBusy(true);
+    const r = await searchArea(areaQuery);
+    setLocBusy(false);
+    if (r.area) { applyArea(r.area); setAreaQuery(''); setSheetOpen(false); }
+    else setAreaError(r.error ?? 'Couldn’t find that place.');
+  }
+
+  function pickRadius(r: Radius) {
+    setRadius(r);
+    saveRadius(r);
+  }
+
+  function pickCity(c: string) {
+    setCity(c);
+    setSheetOpen(false);
+    setCityQuery('');
+    if (c !== 'All Cities') { setPromptHidden(true); dismissPrompt(); }
+  }
+
+  function notNow() {
+    setPromptHidden(true);
+    dismissPrompt();
+  }
 
   // Fan profile nudge — start as true (hidden) to avoid a flash before AsyncStorage loads.
   const [nudgeDismissed, setNudgeDismissed] = useState(true);
@@ -191,8 +313,8 @@ export default function Discover() {
   }, [allEvents]);
 
   const results = useMemo(
-    () => filterAndSort(allEvents, query, city, dateFilter, sortBy),
-    [allEvents, query, city, dateFilter, sortBy],
+    () => filterAndSort(allEvents, query, city, dateFilter, sortBy, area, radius),
+    [allEvents, query, city, dateFilter, sortBy, area, radius],
   );
 
   const talentResults = useMemo(() => {
@@ -211,11 +333,23 @@ export default function Discover() {
       });
   }, [allTalent, query]);
 
+  const defaultSort: SortBy = area ? 'nearest' : 'date';
   const activeFilterCount = [
     city !== 'All Cities',
     dateFilter !== 'all',
-    sortBy !== 'date',
+    sortBy !== defaultSort,
   ].filter(Boolean).length;
+
+  const filteredCities = useMemo(() => {
+    const q = cityQuery.toLowerCase().trim();
+    return cityOptions.filter(c => c !== 'All Cities' && (!q || c.toLowerCase().includes(q)));
+  }, [cityOptions, cityQuery]);
+
+  const areaSummary = city !== 'All Cities'
+    ? city
+    : area
+      ? `${radius === 'any' ? 'All distances from' : `Within ${radius} mi of`} ${area.label}`
+      : 'All cities';
 
   const showEvents = mode === 'events' || mode === 'both';
   const showTalent = mode === 'talent' || mode === 'both';
@@ -311,16 +445,61 @@ export default function Discover() {
         </View>
       </View>
 
-      {/* ── City pills ────────────────────────────────────────────────────── */}
-      <ScrollView
-        horizontal showsHorizontalScrollIndicator={false}
-        style={{ flexShrink: 0, height: 48 }}
-        contentContainerStyle={{ paddingHorizontal: 16, alignItems: 'center' }}
-      >
-        {cityOptions.map(c => (
-          <Pill key={c} label={c} active={city === c} onPress={() => setCity(c)} />
-        ))}
-      </ScrollView>
+      {/* ── Near you prompt (first visit) ─────────────────────────────────── */}
+      {!area && !promptHidden && (
+        <View style={{
+          marginHorizontal: 16, marginBottom: 8, padding: 14, borderRadius: 14,
+          backgroundColor: colors.teal + '18', borderWidth: 1, borderColor: colors.teal + '55',
+        }}>
+          <Text style={{ color: colors.teal, fontWeight: '800', fontSize: 15 }}>📍 See shows near you</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18, marginTop: 4 }}>
+            Share your location and we’ll put the closest shows first. It stays on your phone. We never save it or share it.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            <Pressable
+              onPress={useMyLocation}
+              disabled={locBusy}
+              style={{ flex: 1, backgroundColor: colors.teal, borderRadius: 10, paddingVertical: 10, alignItems: 'center' }}
+            >
+              {locBusy
+                ? <ActivityIndicator color={colors.navy} />
+                : <Text style={{ color: colors.navy, fontWeight: '800', fontSize: 14 }}>Use my location</Text>}
+            </Pressable>
+            <Pressable
+              onPress={() => setSheetOpen(true)}
+              style={{ flex: 1, borderRadius: 10, paddingVertical: 10, alignItems: 'center', borderWidth: 1, borderColor: colors.teal }}
+            >
+              <Text style={{ color: colors.teal, fontWeight: '700', fontSize: 14 }}>Pick a city</Text>
+            </Pressable>
+          </View>
+          <Pressable onPress={notNow} hitSlop={8} style={{ alignSelf: 'center', marginTop: 10 }}>
+            <Text style={{ color: colors.textMuted, fontSize: 13 }}>Not now</Text>
+          </Pressable>
+          {!!locNote && (
+            <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 8, lineHeight: 17 }}>{locNote}</Text>
+          )}
+        </View>
+      )}
+
+      {/* ── Area / city bar ───────────────────────────────────────────────── */}
+      {showEvents && (
+        <Pressable
+          onPress={() => setSheetOpen(true)}
+          style={{
+            marginHorizontal: 16, marginBottom: 4, paddingHorizontal: 12, paddingVertical: 10,
+            borderRadius: 12, borderWidth: 1,
+            borderColor: area || city !== 'All Cities' ? colors.teal : colors.border,
+            backgroundColor: colors.surface,
+            flexDirection: 'row', alignItems: 'center', gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 15 }}>📍</Text>
+          <Text style={{ flex: 1, color: colors.textPrimary, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>
+            {areaSummary}
+          </Text>
+          <Text style={{ color: colors.teal, fontSize: 13, fontWeight: '700' }}>Change</Text>
+        </Pressable>
+      )}
 
       {/* ── Date + Sort pills ─────────────────────────────────────────────── */}
       <ScrollView
@@ -339,6 +518,7 @@ export default function Discover() {
         <View style={{ width: 1, height: 20, backgroundColor: colors.border, marginHorizontal: 8 }} />
 
         {([
+          ...(area ? [['nearest', 'Nearest'] as [SortBy, string]] : []),
           ['date',       'Soonest'],
           ['price-asc',  'Price ↑'],
           ['price-desc', 'Price ↓'],
@@ -373,6 +553,16 @@ export default function Discover() {
                   </ScrollView>
                 </View>
               )}
+              {results.length === 0 && area && radius !== 'any' && city === 'All Cities' && (
+                <View style={{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 12, backgroundColor: colors.surface }}>
+                  <Text style={{ color: colors.textPrimary, fontSize: 14, fontWeight: '700' }}>
+                    No shows within {radius} mi of {area.label} yet
+                  </Text>
+                  <Pressable onPress={() => pickRadius('any')} style={{ marginTop: 6 }}>
+                    <Text style={{ color: colors.teal, fontSize: 13, fontWeight: '700' }}>Show all distances →</Text>
+                  </Pressable>
+                </View>
+              )}
               {/* Results header */}
               <View style={{ paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text style={{ color: colors.textMuted, fontSize: 13 }}>
@@ -380,7 +570,7 @@ export default function Discover() {
                   {activeFilterCount > 0 ? ` · ${activeFilterCount} filter${activeFilterCount > 1 ? 's' : ''} active` : ''}
                 </Text>
                 {activeFilterCount > 0 && (
-                  <Pressable onPress={() => { setCity('All Cities'); setDateFilter('all'); setSortBy('date'); setQuery(''); }}>
+                  <Pressable onPress={() => { setCity('All Cities'); setDateFilter('all'); setSortBy(defaultSort); setQuery(''); }}>
                     <Text style={{ color: colors.teal, fontSize: 13, fontWeight: '700' }}>Clear all</Text>
                   </Pressable>
                 )}
@@ -416,10 +606,16 @@ export default function Discover() {
             }
             // Event
             const e: EventRecord = item._type ? item.data : item;
+            const miles = eventDistance(e, area);
             return (
               <Link href={`/event/${e.id}`} asChild>
                 <Pressable style={{ paddingHorizontal: 16, marginBottom: 16 }}>
                   <EventCard event={e} />
+                  {miles != null && (
+                    <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6, marginLeft: 4 }}>
+                      📍 {formatMiles(miles)} away{e.venue?.city ? ` · ${e.venue.city}` : ''}
+                    </Text>
+                  )}
                 </Pressable>
               </Link>
             );
@@ -436,6 +632,131 @@ export default function Discover() {
           }
         />
       )}
+
+      {/* ── Area / city sheet ─────────────────────────────────────────────── */}
+      <Modal visible={sheetOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSheetOpen(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.navy }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 }}>
+            <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: '800' }}>Where are you looking?</Text>
+            <Pressable onPress={() => setSheetOpen(false)} hitSlop={10}>
+              <Text style={{ color: colors.teal, fontSize: 15, fontWeight: '700' }}>Done</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}>
+            {/* My location */}
+            <Pressable
+              onPress={useMyLocation}
+              disabled={locBusy}
+              style={{
+                flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 12,
+                backgroundColor: area?.source === 'device' ? colors.teal + '22' : colors.surface,
+                borderWidth: 1, borderColor: area?.source === 'device' ? colors.teal : colors.border,
+              }}
+            >
+              <Text style={{ fontSize: 18 }}>📍</Text>
+              <Text style={{ flex: 1, color: colors.textPrimary, fontSize: 15, fontWeight: '700' }}>Use my current location</Text>
+              {locBusy && <ActivityIndicator color={colors.teal} />}
+            </Pressable>
+            {!!locNote && (
+              <View style={{ marginTop: 8 }}>
+                <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18 }}>{locNote}</Text>
+                {locNote.includes('Settings') && (
+                  <Pressable onPress={() => Linking.openSettings()} style={{ marginTop: 4 }}>
+                    <Text style={{ color: colors.teal, fontSize: 13, fontWeight: '700' }}>Open Settings →</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+
+            {/* Search an area */}
+            <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 20, marginBottom: 8 }}>
+              Search an area
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                value={areaQuery}
+                onChangeText={t => { setAreaQuery(t); setAreaError(null); }}
+                onSubmitEditing={runAreaSearch}
+                placeholder="City or ZIP code"
+                placeholderTextColor={colors.textMuted}
+                returnKeyType="search"
+                autoCorrect={false}
+                style={{
+                  flex: 1, color: colors.textPrimary, fontSize: 15, paddingHorizontal: 12, paddingVertical: 11,
+                  backgroundColor: colors.surface, borderRadius: 12, borderWidth: 1, borderColor: colors.border,
+                }}
+              />
+              <Pressable
+                onPress={runAreaSearch}
+                disabled={locBusy || areaQuery.trim().length < 2}
+                style={{
+                  paddingHorizontal: 16, borderRadius: 12, justifyContent: 'center',
+                  backgroundColor: areaQuery.trim().length < 2 ? colors.surface : colors.teal,
+                }}
+              >
+                <Text style={{ color: areaQuery.trim().length < 2 ? colors.textMuted : colors.navy, fontWeight: '800' }}>Go</Text>
+              </Pressable>
+            </View>
+            {!!areaError && <Text style={{ color: '#F87171', fontSize: 13, marginTop: 6 }}>{areaError}</Text>}
+            {area?.source === 'search' && (
+              <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 6 }}>Showing shows near {area.label}</Text>
+            )}
+
+            {/* Distance */}
+            {area && (
+              <>
+                <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 20, marginBottom: 4 }}>
+                  How far?
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                  {RADIUS_OPTIONS.map(r => (
+                    <Pill
+                      key={String(r)}
+                      label={r === 'any' ? 'Any distance' : `${r} mi`}
+                      active={city === 'All Cities' && radius === r}
+                      onPress={() => { pickRadius(r); setCity('All Cities'); }}
+                    />
+                  ))}
+                </View>
+              </>
+            )}
+
+            {/* Cities */}
+            <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 20, marginBottom: 8 }}>
+              Or pick a city
+            </Text>
+            <TextInput
+              value={cityQuery}
+              onChangeText={setCityQuery}
+              placeholder="Filter cities…"
+              placeholderTextColor={colors.textMuted}
+              autoCorrect={false}
+              style={{
+                color: colors.textPrimary, fontSize: 15, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 6,
+                backgroundColor: colors.surface, borderRadius: 12, borderWidth: 1, borderColor: colors.border,
+              }}
+            />
+            {[...(cityQuery ? [] : ['All Cities']), ...filteredCities].map(c => (
+              <Pressable
+                key={c}
+                onPress={() => pickCity(c)}
+                style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderColor: colors.border }}
+              >
+                <Text style={{ flex: 1, color: city === c ? colors.teal : colors.textPrimary, fontSize: 15, fontWeight: city === c ? '800' : '400' }}>
+                  {c === 'All Cities' && area ? `All cities (use distance above)` : c}
+                </Text>
+                {city === c && <Text style={{ color: colors.teal, fontSize: 16 }}>✓</Text>}
+              </Pressable>
+            ))}
+            {filteredCities.length === 0 && !!cityQuery && (
+              <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 10 }}>
+                No shows listed in “{cityQuery}” yet. Try “Search an area” above to find shows nearby.
+              </Text>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
 
     </SafeAreaView>
   );

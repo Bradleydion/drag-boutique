@@ -23,6 +23,9 @@ export type EventRecord = {
     state?: string;
     zip?: string;
     instagram?: string;
+    /** Filled server-side from the address (geocode-events). Used for "near you" sorting. */
+    lat?: number | null;
+    lng?: number | null;
   };
   ticketing?: {
     price?: number;
@@ -30,6 +33,8 @@ export type EventRecord = {
     salesEnd?: string;
   };
   imageUrl?: string;
+  /** Venue's own ticket/details page, for venue-run shows Sequins listed (unclaimed). */
+  ticketUrl?: string | null;
   capacity?: number;
   createdAt?: string;
   performerIds?: string[];
@@ -72,6 +77,8 @@ function rowToEvent(row: Record<string, any>): EventRecord {
       state:     row.venue_state,
       zip:       row.venue_zip,
       instagram: row.venue_instagram,
+      lat:       typeof row.venue_lat === 'number' ? row.venue_lat : null,
+      lng:       typeof row.venue_lng === 'number' ? row.venue_lng : null,
     },
     ticketing: {
       price:       row.ticket_price,
@@ -79,6 +86,7 @@ function rowToEvent(row: Record<string, any>): EventRecord {
       salesEnd:    row.sales_end,
     },
     imageUrl:    row.image_url,
+    ticketUrl:   typeof row.ticket_url === 'string' && /^https?:\/\//i.test(row.ticket_url) ? row.ticket_url : null,
     capacity:    row.capacity,
     createdAt:   row.created_at,
     performerIds:       row.performer_ids ?? [],

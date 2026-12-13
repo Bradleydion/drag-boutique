@@ -399,6 +399,15 @@ export default function EventDetail() {
               <Text style={{ color: colors.textSecondary, fontSize: 14, marginTop: 8, lineHeight: 20 }}>
                 Sequins listed this show from public info so fans can find it. Tickets and the latest details are with the venue, so check with them before you go.
               </Text>
+              {!!event.ticketUrl && (
+                <View style={{ marginTop: 16 }}>
+                  <PrimaryButton
+                    title="Get tickets from the venue →"
+                    onPress={() => Linking.openURL(event.ticketUrl!).catch(() =>
+                      Alert.alert('Couldn’t open the link', event.ticketUrl!))}
+                  />
+                </View>
+              )}
               {!!venueIg && (
                 <Pressable
                   onPress={() => Linking.openURL(`https://instagram.com/${venueIg}`)}
@@ -408,7 +417,11 @@ export default function EventDetail() {
                 </Pressable>
               )}
               <View style={{ marginTop: 16 }}>
-                <PrimaryButton title="Is this you? Claim this show" onPress={claimShow} />
+                <PrimaryButton
+                  title="Is this you? Claim this show"
+                  variant={event.ticketUrl ? 'ghost' : undefined}
+                  onPress={claimShow}
+                />
               </View>
               <Text style={{ color: colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: 10, lineHeight: 18 }}>
                 Hosts and performers can claim it for free, then sell tickets and take tips right in the app.

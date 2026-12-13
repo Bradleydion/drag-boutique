@@ -4,7 +4,7 @@
     "slug": "sequins",
     "owner": "bdion216",
     "sdkVersion": "54.0.0",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "sequins",
@@ -14,7 +14,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.thebradleyproject.sequins",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocationWhenInUseUsageDescription": "Sequins uses your location to show the drag shows closest to you first. Your location stays on your phone and is never saved or shared."
       }
     },
     "android": {
@@ -26,7 +27,12 @@
       "edgeToEdgeEnabled": true,
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
       ]
     },
     "web": {
@@ -72,7 +78,16 @@
         }
       ],
       "expo-secure-store",
-      "expo-camera"
+      "expo-camera",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Sequins uses your location to show the drag shows closest to you first. Your location stays on your phone and is never saved or shared.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
