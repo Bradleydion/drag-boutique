@@ -6,6 +6,7 @@ import { isGuest, getSession } from '@/lib/authStore';
 import {
   fetchPerformerById,
   fetchPerformerUpcomingShows,
+  formatHomeBase,
   loadTalentRoles,
   type PerformerRecord,
   type UpcomingShow,
@@ -283,7 +284,7 @@ export default function PerformerProfile() {
                 {p.stageName}
               </Text>
               <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>
-                {followerCount} {followerCount === 1 ? 'follower' : 'followers'}
+                {formatHomeBase(p) ? `📍 ${formatHomeBase(p)} · ` : ''}{followerCount} {followerCount === 1 ? 'follower' : 'followers'}
               </Text>
             </View>
 

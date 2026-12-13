@@ -29,6 +29,8 @@ import {
   createPerformerProfile,
   isDuplicateProfileError,
   loadMyPerformerProfile,
+  parseHomeBase,
+  requestGeocode,
   saveTalentRoles,
   type StageNameStatus,
 } from '../../lib/performerStore';
@@ -61,6 +63,7 @@ export default function CreateArtistProfile() {
   const [commissionBlurb,   setCommissionBlurb]   = useState('');
   const [commissionPricing, setCommissionPricing] = useState('');
   const [phone,             setPhone]             = useState('');
+  const [homeBase,          setHomeBase]          = useState('');
   const [photoUri,          setPhotoUri]          = useState<string | undefined>();
   const [selectedRoles,     setSelectedRoles]     = useState<SelectedRole[]>([]);
   const [nameStatus,        setNameStatus]        = useState<StageNameStatus>('unknown');
@@ -187,7 +190,9 @@ export default function CreateArtistProfile() {
         commissionBlurb:    commissionsOn ? (blurb || undefined) : undefined,
         commissionPricing:  commissionsOn ? (commissionPricing.trim() || undefined) : undefined,
         phone:              phone.trim() || undefined,
+        ...(homeBase.trim() ? parseHomeBase(homeBase) : {}),
       });
+      if (homeBase.trim()) requestGeocode();
 
       if (selectedRoles.length > 0) {
         await saveTalentRoles(profile.id, selectedRoles);
@@ -388,6 +393,21 @@ export default function CreateArtistProfile() {
             Select every role you're confident filling. Long-press to set your primary.
           </Text>
           <RolePicker selected={selectedRoles} onChange={setSelectedRoles} />
+
+          <View style={{ height: 20 }} />
+          <Text style={labelStyle}>Home base</Text>
+          <TextInput
+            value={homeBase}
+            onChangeText={setHomeBase}
+            placeholder="Portland, OR"
+            placeholderTextColor={C.textMuted}
+            autoCapitalize="words"
+            autoCorrect={false}
+            style={inputStyle}
+          />
+          <Text style={{ color: C.textMuted, fontSize: 11, marginTop: 4 }}>
+            City and state, so fans and hosts nearby can find you. Only your city is shown, never an address.
+          </Text>
 
           {/* ── Payments ──────────────────────────────────────────────── */}
           <View style={{ height: 24 }} />

@@ -21,7 +21,8 @@
       },
       "android": {
         "buildType": "apk"
-      }
+      },
+      "environment": "production"
     },
     "production": {
       "ios": {

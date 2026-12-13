@@ -84,6 +84,11 @@ export type PerformerRecord = {
   commissionBlurb?: string;
   commissionPricing?: string;
   phone?: string;
+  /** Home base, city level only (e.g. "Portland" / "OR"). Coordinates are filled server-side. */
+  homeCity?: string;
+  homeState?: string;
+  homeLat?: number | null;
+  homeLng?: number | null;
   createdAt?: string;
   isPromoted?: boolean;
   promotedUntil?: string | null; // real source of truth for "currently boosted" -- see lib/promotionStore.ts
@@ -131,6 +136,10 @@ function rowToPerformer(row: Record<string, any>): PerformerRecord {
     commissionBlurb:    row.commission_blurb,
     commissionPricing:  row.commission_pricing,
     phone:              row.phone ?? undefined,
+    homeCity:           row.home_city ?? undefined,
+    homeState:          row.home_state ?? undefined,
+    homeLat:            typeof row.home_lat === 'number' ? row.home_lat : null,
+    homeLng:            typeof row.home_lng === 'number' ? row.home_lng : null,
     createdAt:          row.created_at,
     isPromoted:         row.is_promoted ?? false,
     promotedUntil:      row.promoted_until,
@@ -279,6 +288,8 @@ export async function createPerformerProfile(input: {
   commissionBlurb?: string;
   commissionPricing?: string;
   phone?: string;
+  homeCity?: string;
+  homeState?: string;
 }): Promise<PerformerRecord> {
   const session = getSession();
   if (!session || isGuest()) throw new Error('Must be signed in to create a profile.');
@@ -312,6 +323,8 @@ export async function createPerformerProfile(input: {
     commission_blurb:    input.commissionBlurb ?? null,
     commission_pricing:  input.commissionPricing ?? null,
     phone:               input.phone ?? null,
+    home_city:           input.homeCity?.trim() || null,
+    home_state:          input.homeState?.trim().toUpperCase() || null,
   };
 
   const { data, error } = await supabase
@@ -347,6 +360,21 @@ export function normalizeSocialUrl(
     : `https://tiktok.com/@${handle}`;
 }
 
+/** Split "Portland, OR" into city + state. Anything without a comma is treated as just a city. */
+export function parseHomeBase(text: string): { homeCity: string; homeState: string } {
+  const [city, ...rest] = text.split(',');
+  return { homeCity: (city ?? '').trim(), homeState: rest.join(',').trim().toUpperCase() };
+}
+
+export function formatHomeBase(p: { homeCity?: string; homeState?: string }): string {
+  return [p.homeCity, p.homeState].filter(Boolean).join(', ');
+}
+
+/** Ask the server to turn new home cities into map coordinates now instead of within 15 minutes. */
+export function requestGeocode(): void {
+  supabase.functions.invoke('geocode-events', { body: {} }).catch(() => {});
+}
+
 /** Update the current user's performer profile. */
 export async function updatePerformerProfile(
   id: string,
@@ -373,6 +401,8 @@ export async function updatePerformerProfile(
   if (patch.commissionBlurb !== undefined)    payload.commission_blurb    = patch.commissionBlurb;
   if (patch.commissionPricing !== undefined)  payload.commission_pricing  = patch.commissionPricing;
   if (patch.phone !== undefined)              payload.phone               = patch.phone;
+  if (patch.homeCity !== undefined)           payload.home_city           = patch.homeCity.trim() || null;
+  if (patch.homeState !== undefined)          payload.home_state          = patch.homeState.trim().toUpperCase() || null;
   if (patch.isPromoted !== undefined)         payload.is_promoted         = patch.isPromoted;
 
   const { data, error } = await supabase

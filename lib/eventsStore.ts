@@ -612,6 +612,13 @@ export async function getHostBalanceOwed(hostId: string): Promise<number> {
 }
 
 /** Shows Sequins listed from public info that no host has claimed yet. */
+/** Count a tap on "Get tickets from the venue" (fire-and-forget; never blocks opening the link). */
+export function logTicketTap(eventId: string, platform?: string): void {
+  supabase
+    .rpc('log_ticket_tap', { p_event_id: eventId, p_platform: platform ?? null })
+    .then(({ error }) => { if (error) console.warn('[eventsStore] logTicketTap:', error.message); });
+}
+
 export function isUnclaimedHost(hostId?: string | null): boolean {
   return !hostId || hostId === 'seed-data-placeholder' || hostId.startsWith('00000000-0000-0000-0000-');
 }

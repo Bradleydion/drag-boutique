@@ -27,6 +27,9 @@ import {
   type StageNameStatus,
   loadTalentRoles,
   saveTalentRoles,
+  formatHomeBase,
+  parseHomeBase,
+  requestGeocode,
   type PerformerRecord,
 } from '../../../lib/performerStore';
 import { getSession, updateDisplayName } from '../../../lib/authStore';
@@ -57,6 +60,8 @@ export default function EditPerformerProfile() {
   const [commissionBlurb,   setCommissionBlurb]   = useState('');
   const [commissionPricing, setCommissionPricing] = useState('');
   const [phone,             setPhone]             = useState('');
+  const [homeBase,          setHomeBase]          = useState('');
+  const [initialHomeBase,   setInitialHomeBase]   = useState('');
   const [promotedUntil,     setPromotedUntil]     = useState<string | null | undefined>(undefined);
   const [promoting,         setPromoting]         = useState(false);
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
@@ -82,6 +87,8 @@ export default function EditPerformerProfile() {
       setCommissionBlurb(p.commissionBlurb ?? '');
       setCommissionPricing(p.commissionPricing ?? '');
       setPhone(p.phone ?? '');
+      setHomeBase(formatHomeBase(p));
+      setInitialHomeBase(formatHomeBase(p));
       setPromotedUntil(p.promotedUntil ?? null);
       setExistingPhotoUrl(p.photoUrl);
       setIsOwner(p.userId === getSession()?.user?.id);
@@ -140,7 +147,9 @@ export default function EditPerformerProfile() {
         commissionBlurb:    commissionsOn ? (commissionBlurb.trim() || undefined) : undefined,
         commissionPricing:  commissionsOn ? (commissionPricing.trim() || undefined) : undefined,
         phone:              phone.trim() || undefined,
+        ...parseHomeBase(homeBase),
       });
+      if (homeBase.trim() && homeBase.trim() !== initialHomeBase) requestGeocode();
       // Keep the Profile tab header in sync with the stage name.
       await updateDisplayName(stageName.trim()).catch(() => {});
       await saveTalentRoles(id, selectedRoles);
@@ -282,6 +291,21 @@ export default function EditPerformerProfile() {
           Select every role you're confident filling. Long-press to set your primary.
         </Text>
         <RolePicker selected={selectedRoles} onChange={setSelectedRoles} />
+
+        <View style={{ height: 20 }} />
+        <Text style={labelStyle}>Home base</Text>
+        <TextInput
+          value={homeBase}
+          onChangeText={setHomeBase}
+          placeholder="Portland, OR"
+          placeholderTextColor={C.textMuted}
+          autoCapitalize="words"
+          autoCorrect={false}
+          style={inputStyle}
+        />
+        <Text style={{ color: C.textMuted, fontSize: 11, marginTop: 4 }}>
+          City and state, so fans and hosts nearby can find you. Only your city is shown, never an address.
+        </Text>
 
         {/* ── Payments ─────────────────────────────────────────────────── */}
         <View style={{ height: 24 }} />

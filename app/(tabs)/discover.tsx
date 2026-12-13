@@ -23,7 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { EventCard } from '@/components/EventCard';
 import { loadEvents, type EventRecord } from '@/lib/eventsStore';
 import { getFollowedIds } from '@/lib/followStore';
-import { loadPerformers, getPerformers, type PerformerRecord } from '@/lib/performerStore';
+import { formatHomeBase, loadPerformers, getPerformers, type PerformerRecord } from '@/lib/performerStore';
 import { roleEmoji, roleLabel } from '@/lib/eventRolesStore';
 import { isCurrentlyPromoted } from '@/lib/promotionStore';
 import { isGuest } from '@/lib/authStore';
@@ -60,6 +60,12 @@ type SortBy     = 'nearest' | 'date' | 'price-asc' | 'price-desc';
 
 function startOfDay(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/** Miles from the chosen area to a performer's home city, or null if either is unknown. */
+function talentDistance(p: PerformerRecord, area: Area | null): number | null {
+  if (!area || typeof p.homeLat !== 'number' || typeof p.homeLng !== 'number') return null;
+  return distanceMiles(area, { lat: p.homeLat, lng: p.homeLng });
 }
 
 /** Miles from the chosen area to the event's venue, or null if either is unknown. */
@@ -321,7 +327,7 @@ export default function Discover() {
     const q = query.toLowerCase();
     return allTalent
       .filter(p => {
-        if (q && !p.stageName.toLowerCase().includes(q)) return false;
+        if (q && !p.stageName.toLowerCase().includes(q) && !formatHomeBase(p).toLowerCase().includes(q)) return false;
         return true;
       })
       .sort((a, b) => {
@@ -329,9 +335,15 @@ export default function Discover() {
         const bPromoted = isCurrentlyPromoted(b.isPromoted, b.promotedUntil);
         if (aPromoted && !bPromoted) return -1;
         if (!aPromoted && bPromoted) return 1;
+        // Nearest first when we know where the fan is; talent without a home city goes last.
+        // (Never hidden by the distance filter — most profiles don't have a city yet.)
+        const da = talentDistance(a, area), db = talentDistance(b, area);
+        if (da == null && db != null) return 1;
+        if (db == null && da != null) return -1;
+        if (da != null && db != null) return da - db;
         return 0;
       });
-  }, [allTalent, query]);
+  }, [allTalent, query, area]);
 
   const defaultSort: SortBy = area ? 'nearest' : 'date';
   const activeFilterCount = [
@@ -481,8 +493,8 @@ export default function Discover() {
         </View>
       )}
 
-      {/* ── Area / city bar ───────────────────────────────────────────────── */}
-      {showEvents && (
+      {/* ── Area / city bar (events: filter + sort; talent: sort by distance) ── */}
+      {(
         <Pressable
           onPress={() => setSheetOpen(true)}
           style={{
@@ -597,6 +609,11 @@ export default function Discover() {
                     )}
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: isCurrentlyPromoted(p.isPromoted, p.promotedUntil) ? '#F59E0B' : colors.textPrimary, fontWeight: '800', fontSize: 15 }}>{p.stageName}</Text>
+                      {formatHomeBase(p) ? (
+                        <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
+                          📍 {formatHomeBase(p)}{talentDistance(p, area) != null ? ` · ${formatMiles(talentDistance(p, area)!)} away` : ''}
+                        </Text>
+                      ) : null}
                       {p.bookingInfo ? <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }} numberOfLines={1}>{p.bookingInfo}</Text> : null}
                     </View>
                     <Text style={{ color: colors.teal, fontSize: 22 }}>›</Text>

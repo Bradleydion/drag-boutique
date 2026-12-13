@@ -6,6 +6,7 @@ import {
   Alert,
   Image,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -13,7 +14,7 @@ import {
 } from 'react-native';
 import { useStripe } from '@stripe/stripe-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { fetchEventById, isUnclaimedHost, rollToNextOccurrence, type EventRecord } from '../../../lib/eventsStore';
+import { fetchEventById, isUnclaimedHost, logTicketTap, rollToNextOccurrence, type EventRecord } from '../../../lib/eventsStore';
 import { getSession, isGuest } from '../../../lib/authStore';
 import { ContactSheet } from '../../../components/ContactSheet';
 import { buyTicket, confirmPaidTicket, createPaymentIntent, getTicketQuote, hasTicket, loadTickets, type TicketPriceBreakdown } from '../../../lib/ticketStore';
@@ -403,8 +404,11 @@ export default function EventDetail() {
                 <View style={{ marginTop: 16 }}>
                   <PrimaryButton
                     title="Get tickets from the venue →"
-                    onPress={() => Linking.openURL(event.ticketUrl!).catch(() =>
-                      Alert.alert('Couldn’t open the link', event.ticketUrl!))}
+                    onPress={() => {
+                      logTicketTap(event.id, Platform.OS);
+                      Linking.openURL(event.ticketUrl!).catch(() =>
+                        Alert.alert('Couldn’t open the link', event.ticketUrl!));
+                    }}
                   />
                 </View>
               )}
