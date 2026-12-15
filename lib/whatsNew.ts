@@ -10,6 +10,16 @@ export type WhatsNewItem = { emoji: string; title: string; body: string };
 export type WhatsNewRelease = { headline: string; items: WhatsNewItem[] };
 
 export const RELEASES: Record<string, WhatsNewRelease> = {
+  '1.2.1': {
+    headline: 'Switching roles is easier ✨',
+    items: [
+      {
+        emoji: '🔄',
+        title: 'Your details come with you',
+        body: 'Switching between Talent and Host? Your name, city and bio are filled in for you. Change anything, or tap Clear all to start fresh.',
+      },
+    ],
+  },
   '1.2.0': {
     headline: 'Shows near you ✨',
     items: [
@@ -44,10 +54,23 @@ export function currentVersion(): string {
   return Constants.expoConfig?.version ?? '';
 }
 
+// Compare "1.2.10" style versions numerically. <0 if a<b, 0 if equal, >0 if a>b.
+function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map(n => parseInt(n, 10) || 0);
+  const pb = b.split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
 /**
  * The release to show right now, or null. Only for signed-in (non-guest)
  * accounts older than a day, so brand-new users don't get an "update" card.
  * Brand-new accounts are marked as seen so they never get this version's card.
+ * Someone who skipped versions (e.g. 1.1.0 → 1.2.1) gets every announced
+ * release they missed in one card, newest first, under the current headline.
  */
 export async function getPendingWhatsNew(): Promise<WhatsNewRelease | null> {
   const version = currentVersion();
@@ -56,16 +79,20 @@ export async function getPendingWhatsNew(): Promise<WhatsNewRelease | null> {
   const session = getSession();
   if (!session || isGuest()) return null;
   try {
-    if ((await AsyncStorage.getItem(SEEN_KEY)) === version) return null;
+    const seen = await AsyncStorage.getItem(SEEN_KEY);
+    if (seen === version) return null;
     const created = Date.parse((session.user as any)?.created_at ?? '');
     if (!Number.isNaN(created) && Date.now() - created < DAY) {
       await AsyncStorage.setItem(SEEN_KEY, version);
       return null;
     }
+    const missed = Object.keys(RELEASES)
+      .filter(v => compareVersions(v, version) <= 0 && (!seen || compareVersions(v, seen) > 0))
+      .sort((a, b) => compareVersions(b, a));
+    return { headline: release.headline, items: missed.flatMap(v => RELEASES[v].items) };
   } catch {
     return null;
   }
-  return release;
 }
 
 export async function markWhatsNewSeen(): Promise<void> {
