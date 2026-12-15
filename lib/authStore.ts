@@ -190,6 +190,31 @@ export async function updateDisplayName(name: string): Promise<void> {
 }
 
 /**
+ * Upload a new profile picture to avatars/<user id>/<file> and save its URL
+ * on the account (user_metadata.avatar_url). Works for every role.
+ * Storage rules only let a user write inside their own folder.
+ */
+export async function uploadAvatar(localUri: string, mimeType?: string | null): Promise<string> {
+  if (!_session) throw new Error('Sign in to change your photo.');
+  const type = mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+  const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/heic' ? 'heic' : 'jpg';
+  const path = `${_session.user.id}/${Date.now()}.${ext}`;
+  // React Native has no blob() — upload an ArrayBuffer.
+  const res = await fetch(localUri);
+  const buf = await res.arrayBuffer();
+  const { error } = await supabase.storage.from('avatars').upload(path, buf, { contentType: type, upsert: false });
+  if (error) throw new Error(`Photo upload failed: ${error.message}`);
+  const url = supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+  await updateUserMetadata({ avatar_url: url });
+  return url;
+}
+
+/** Remove the account's profile picture (falls back to initials). */
+export async function removeAvatar(): Promise<void> {
+  await updateUserMetadata({ avatar_url: '' });
+}
+
+/**
  * Merges arbitrary key-value pairs into the current user's Supabase
  * user_metadata. Existing keys not present in `data` are left unchanged.
  */

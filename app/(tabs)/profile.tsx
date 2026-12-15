@@ -3,6 +3,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Pressable,
@@ -13,13 +14,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
-import { deleteAccount, getEmail, getSession, isGuest, signOut, updateDisplayName } from '../../lib/authStore';
+import * as ImagePicker from 'expo-image-picker';
+import { deleteAccount, getEmail, getSession, isGuest, removeAvatar, signOut, updateDisplayName, uploadAvatar } from '../../lib/authStore';
 import { getFollowedIds } from '../../lib/followStore';
 import { getPayoutAccount, loadPayoutAccount, type PayoutAccount } from '../../lib/payoutStore';
 import { getSubscription, loadSubscription, isPro } from '../../lib/subscriptionStore';
 import { getTickets, loadTickets, type Ticket } from '../../lib/ticketStore';
 import { deleteListing, getMyListings, loadListings, markSold, type Listing } from '../../lib/marketplaceStore';
-import { loadMyPerformerProfile, fetchPerformerById, loadTalentRoles, type PerformerRecord } from '../../lib/performerStore';
+import { loadMyPerformerProfile, fetchPerformerById, loadTalentRoles, updatePerformerProfile, type PerformerRecord } from '../../lib/performerStore';
 import { progressPercent } from '../../components/ProgressMeter';
 import { performerProgressItems } from '../../lib/profileCompletion';
 import { loadEvents, loadPerformerEvents, loadHostEvents, getHostEvents, type EventRecord } from '../../lib/eventsStore';
@@ -158,6 +160,56 @@ export default function ProfileTab() {
     }, [guest, role]),
   );
 
+  const [savingPhoto, setSavingPhoto] = useState(false);
+
+  // Change the profile picture at the top of the Profile tab. Works for every
+  // role (saved on the account). A Talent account's performer photo is
+  // updated too, so their public page matches.
+  async function pickAvatar() {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Please allow photo library access to change your profile photo.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.85,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    setSavingPhoto(true);
+    try {
+      const url = await uploadAvatar(result.assets[0].uri, result.assets[0].mimeType);
+      if (role === 'artist' && myArtistProfile) {
+        const updated = await updatePerformerProfile(myArtistProfile.id, { photoUrl: url });
+        setMyArtistProfile(updated);
+      }
+      setFocusTick(t => t + 1);
+    } catch (e: any) {
+      Alert.alert('Could not update photo', e?.message ?? 'Please try again.');
+    } finally {
+      setSavingPhoto(false);
+    }
+  }
+
+  function handleAvatarPress() {
+    if (guest) return;
+    const hasOwnPhoto = !!(getSession()?.user?.user_metadata?.avatar_url);
+    Alert.alert('Profile photo', undefined, [
+      { text: hasOwnPhoto ? 'Change photo' : 'Add a photo', onPress: pickAvatar },
+      ...(hasOwnPhoto ? [{
+        text: 'Remove photo',
+        style: 'destructive' as const,
+        onPress: async () => {
+          try { await removeAvatar(); setFocusTick(t => t + 1); }
+          catch (e: any) { Alert.alert('Could not remove photo', e?.message ?? 'Please try again.'); }
+        },
+      }] : []),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  }
+
   async function saveName() {
     await updateDisplayName(nameInput);
     setEditingName(false);
@@ -249,6 +301,9 @@ export default function ProfileTab() {
     || (role === 'artist' ? myArtistProfile?.stageName : undefined)
     || undefined;
   const initials = getInitials(chosenName, email);
+  // Read fresh each render (focus tick bumps re-render after a change).
+  const accountAvatar = (getSession()?.user?.user_metadata?.avatar_url as string | undefined)?.trim();
+  const avatarUrl = accountAvatar || myArtistProfile?.photoUrl || undefined;
   const displayName = chosenName || (email ? email.split('@')[0] : 'Guest');
 
   return (
@@ -265,15 +320,43 @@ export default function ProfileTab() {
           borderColor: colors.border,
           marginBottom: 20,
         }}>
-          {/* Avatar circle */}
-          <View style={{
-            width: 80, height: 80, borderRadius: 40,
-            backgroundColor: roleColor,
-            alignItems: 'center', justifyContent: 'center',
-            marginBottom: 12,
-          }}>
-            <Text style={{ color: colors.navy, fontSize: 28, fontWeight: '900' }}>{initials}</Text>
-          </View>
+          {/* Avatar circle — tap to add/change/remove the profile photo */}
+          <Pressable
+            onPress={handleAvatarPress}
+            disabled={guest || savingPhoto}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile photo"
+            style={{ marginBottom: 12 }}
+          >
+            <View style={{
+              width: 80, height: 80, borderRadius: 40,
+              backgroundColor: roleColor,
+              alignItems: 'center', justifyContent: 'center',
+              overflow: 'hidden',
+            }}>
+              {avatarUrl ? (
+                <Image source={{ uri: avatarUrl }} style={{ width: 80, height: 80 }} />
+              ) : (
+                <Text style={{ color: colors.navy, fontSize: 28, fontWeight: '900' }}>{initials}</Text>
+              )}
+              {savingPhoto && (
+                <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#0008', alignItems: 'center', justifyContent: 'center' }}>
+                  <ActivityIndicator color="#fff" />
+                </View>
+              )}
+            </View>
+            {!guest && (
+              <View style={{
+                position: 'absolute', right: -2, bottom: -2,
+                width: 28, height: 28, borderRadius: 14,
+                backgroundColor: colors.surface,
+                borderWidth: 2, borderColor: roleColor,
+                alignItems: 'center', justifyContent: 'center',
+              }}>
+                <Text style={{ fontSize: 13 }}>📷</Text>
+              </View>
+            )}
+          </Pressable>
 
           {/* Display name (editable) */}
           {editingName ? (

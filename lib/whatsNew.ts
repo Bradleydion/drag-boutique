@@ -11,8 +11,13 @@ export type WhatsNewRelease = { headline: string; items: WhatsNewItem[] };
 
 export const RELEASES: Record<string, WhatsNewRelease> = {
   '1.2.1': {
-    headline: 'Switching roles is easier ✨',
+    headline: 'Make your profile yours ✨',
     items: [
+      {
+        emoji: '📷',
+        title: 'Add your photo',
+        body: 'Tap the circle at the top of your Profile to add or change your picture, whether you’re a fan, talent or host.',
+      },
       {
         emoji: '🔄',
         title: 'Your details come with you',
