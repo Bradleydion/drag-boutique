@@ -27,6 +27,7 @@ import { performerProgressItems } from '../../lib/profileCompletion';
 import { loadEvents, loadPerformerEvents, loadHostEvents, getHostEvents, type EventRecord } from '../../lib/eventsStore';
 import { clearRole, getRole } from '../../lib/userStore';
 import { colors } from '../../src/theme/colors';
+import { appVersionLabel } from '../../lib/appVersion';
 
 // Role-specific sections shown beneath the main profile card
 const ROLE_SECTIONS: Record<string, { emoji: string; label: string; sublabel: string }[]> = {
@@ -1041,6 +1042,13 @@ export default function ProfileTab() {
             <Text style={{ color: '#A78BFA', fontSize: 18 }}>›</Text>
           </Pressable>
         </View>
+
+        <Text
+          selectable
+          style={{ color: colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: 8, marginBottom: 24 }}
+        >
+          Sequins v{appVersionLabel()}
+        </Text>
 
       </KeyboardAwareScrollView>
     </SafeAreaView>
