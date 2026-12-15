@@ -34,6 +34,7 @@ import {
   saveTalentRoles,
   type StageNameStatus,
 } from '../../lib/performerStore';
+import { PrefillBanner } from '../../components/PrefillBanner';
 import { performerProgressItems } from '../../lib/profileCompletion';
 import { colors as C } from '../../src/theme/colors';
 
@@ -68,6 +69,7 @@ export default function CreateArtistProfile() {
   const [selectedRoles,     setSelectedRoles]     = useState<SelectedRole[]>([]);
   const [nameStatus,        setNameStatus]        = useState<StageNameStatus>('unknown');
   const [checkingExisting,  setCheckingExisting]  = useState(true);
+  const [prefilled,         setPrefilled]         = useState(false);
   const nameCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // True if the user is a guest or has no active Supabase session.
@@ -84,10 +86,28 @@ export default function CreateArtistProfile() {
         if (existing) {
           router.replace(`/performer/${existing.id}` as any);
           Alert.alert('You already have a profile', `Your talent profile “${existing.stageName}” is here — you can edit it any time.`);
+          return;
         }
+        // Switching from Host → Talent: carry the host details over as an
+        // editable starting point. A venue/business name isn't a stage name,
+        // so only an artist-host's name comes across.
+        const meta = getSession()?.user?.user_metadata ?? {};
+        const hostName = meta.host_type === 'artist' ? String(meta.venue_name ?? '').trim() : '';
+        const hostCity = String(meta.city ?? '').trim();
+        const hostBio  = String(meta.host_bio ?? '').trim();
+        if (hostName) onStageNameChange(hostName);
+        if (hostCity) setHomeBase(hostCity);
+        if (hostBio)  setBio(hostBio);
+        if (hostName || hostCity || hostBio) setPrefilled(true);
       })
       .finally(() => setCheckingExisting(false));
   }, [needsAuth]);
+
+  function clearPrefill() {
+    setStageName(''); setNameStatus('unknown');
+    setHomeBase(''); setBio('');
+    setPrefilled(false);
+  }
 
   // Check the stage name a moment after they stop typing.
   function onStageNameChange(v: string) {
@@ -270,6 +290,9 @@ export default function CreateArtistProfile() {
           contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
           showsVerticalScrollIndicator={false}
         >
+          {prefilled && (
+            <PrefillBanner from="your host profile" accent={C.teal} onClear={clearPrefill} />
+          )}
 
           {/* ── Auth gate banner ──────────────────────────────────────── */}
           {needsAuth && (

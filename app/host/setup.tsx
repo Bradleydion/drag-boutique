@@ -13,7 +13,7 @@
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { goBack } from '../../lib/nav';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -28,6 +28,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSession, updateUserMetadata } from '../../lib/authStore';
 import { colors } from '../../src/theme/colors';
+import { PrefillBanner } from '../../components/PrefillBanner';
+import { formatHomeBase, loadMyPerformerProfile } from '../../lib/performerStore';
 
 const HOST_PURPLE = '#A78BFA';
 
@@ -60,6 +62,37 @@ export default function HostSetupScreen() {
   const [bio,         setBio]         = useState<string>(meta.host_bio ?? '');
   const [wantProfile, setWantProfile] = useState(!isEdit); // artist-host: also set up performer profile?
   const [saving,      setSaving]      = useState(false);
+  const [hasPerformer, setHasPerformer] = useState(false); // already has a talent profile
+  const [prefilled,   setPrefilled]   = useState(false);
+
+  // Switching from Talent → Host: carry the performer profile over as an
+  // editable starting point (stage name, home city, bio) instead of a blank form.
+  useEffect(() => {
+    if (isEdit) return;
+    let cancelled = false;
+    loadMyPerformerProfile()
+      .then(p => {
+        if (cancelled || !p) return;
+        setHasPerformer(true);
+        setWantProfile(false); // they already have one; don't send them to build another
+        const homeBase = formatHomeBase(p);
+        if (!name && !city && !bio) {
+          setHostType('artist');
+          setName(p.stageName ?? '');
+          setCity(homeBase);
+          setBio(p.bio ?? '');
+          if (p.stageName || homeBase || p.bio) setPrefilled(true);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit]);
+
+  function clearPrefill() {
+    setName(''); setCity(''); setBio('');
+    setPrefilled(false);
+  }
 
   const isArtist = hostType === 'artist';
 
@@ -163,6 +196,10 @@ export default function HostSetupScreen() {
           Tell performers and fans who you are so they know what to expect from your shows.
         </Text>
 
+        {prefilled && (
+          <PrefillBanner from="your performer profile" accent={HOST_PURPLE} onClear={clearPrefill} />
+        )}
+
         {/* ── Host type picker ──────────────────────────────────────────────── */}
         <Text style={{
           color: colors.textMuted,
@@ -257,7 +294,7 @@ export default function HostSetupScreen() {
         />
 
         {/* ── Artist host: performer profile toggle ─────────────────────────── */}
-        {isArtist && !isEdit && (
+        {isArtist && !isEdit && !hasPerformer && (
           <View style={{
             marginTop: 24,
             backgroundColor: colors.surface,
