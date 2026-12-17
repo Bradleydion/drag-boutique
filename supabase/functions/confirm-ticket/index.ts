@@ -29,7 +29,7 @@ type FulfilResult = { ticket: Record<string, unknown> | null; refunded?: boolean
 async function refundDuplicate(pi: Stripe.PaymentIntent, why: string) {
   try {
     await stripe.refunds.create(
-      { payment_intent: pi.id, reverse_transfer: true, refund_application_fee: true, metadata: { reason: why } },
+      { payment_intent: pi.id, ...(pi.transfer_data ? { reverse_transfer: true, refund_application_fee: true } : {}), metadata: { reason: why } },
       { idempotencyKey: `auto-refund-${pi.id}` },
     );
   } catch (e) {
@@ -76,6 +76,7 @@ export async function fulfilTicket(pi: Stripe.PaymentIntent): Promise<FulfilResu
     stripe_payment_intent_id: pi.id,
     platform_fee_percent: m.platform_fee_percent ? Number(m.platform_fee_percent) : null,
     platform_fee_amount: m.platform_fee_amount ? Number(m.platform_fee_amount) / 100 : null,
+    funds_held: m.hold_model === 'settle-2026-12',
   };
 
   // 1. Already fulfilled for this payment?

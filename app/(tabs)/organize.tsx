@@ -235,6 +235,20 @@ function EventCard({ event, onDelete, pendingRefunds = 0 }: { event: EventRecord
           )}
         </Pressable>
         <Pressable
+          onPress={() => router.push(`/event/${event.id}/settle` as any)}
+          style={{
+            flexGrow: 1, flexBasis: '30%',
+            backgroundColor: '#34D399' + '18',
+            borderRadius: 10,
+            paddingVertical: 10,
+            alignItems: 'center',
+            borderWidth: 1,
+            borderColor: '#34D399' + '55',
+          }}
+        >
+          <Text style={{ color: '#34D399', fontWeight: '700', fontSize: 12 }} numberOfLines={1}>💸 Settle</Text>
+        </Pressable>
+        <Pressable
           onPress={() => router.push(`/event/${event.id}` as any)}
           style={{
             flexGrow: 1, flexBasis: '30%',

@@ -226,22 +226,32 @@ Deno.serve(async (req: Request) => {
       }, 400);
     }
 
+    // Dec 2026: with HOLD_TICKET_FUNDS=on, ticket money stays with Sequins
+    // until the show is over, then settle-show pays the lineup and the host
+    // (and collects any balance the host owes). Otherwise: the Oct 2026
+    // destination charge, paid to the host at purchase.
+    const holdFunds = (Deno.env.get('HOLD_TICKET_FUNDS') ?? '').toLowerCase() === 'on';
+    const occKey = occurrenceStart ? String(new Date(occurrenceStart).getTime()) : 'single';
+
     // If the host owes Sequins from a cancelled show, keep up to this
-    // ticket's price toward that balance.
-    const owedCollectCents = Math.min(await hostOutstandingCents(event.host_id), priceCents);
+    // ticket's price toward that balance (held sales: done at settlement).
+    const owedCollectCents = holdFunds ? 0 : Math.min(await hostOutstandingCents(event.host_id), priceCents);
 
     // Destination charge: the fan pays ticket + fee, the host's account gets
     // the ticket price (minus any balance being collected), and Sequins keeps
-    // the service fee.
+    // the service fee. Held: a plain platform charge tagged with the show date.
     const paymentIntent = await stripe.paymentIntents.create({
       amount: totalCents,
       currency: 'usd',
       automatic_payment_methods: { enabled: true },
-      application_fee_amount: feeCents + owedCollectCents,
-      transfer_data: {
-        destination: payoutAccount.stripe_account_id,
-      },
+      ...(holdFunds
+        ? { transfer_group: `show_${eventId}_${occKey}` }
+        : {
+          application_fee_amount: feeCents + owedCollectCents,
+          transfer_data: { destination: payoutAccount.stripe_account_id },
+        }),
       metadata: {
+        hold_model: holdFunds ? 'settle-2026-12' : '',
         event_id: eventId,
         event_title: eventTitle ?? '',
         user_id: userId,

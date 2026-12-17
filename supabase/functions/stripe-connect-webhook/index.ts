@@ -139,7 +139,7 @@ type FulfilResult = { ticket: Record<string, unknown> | null; refunded?: boolean
 async function refundDuplicate(pi: Stripe.PaymentIntent, why: string) {
   try {
     await stripe.refunds.create(
-      { payment_intent: pi.id, reverse_transfer: true, refund_application_fee: true, metadata: { reason: why } },
+      { payment_intent: pi.id, ...(pi.transfer_data ? { reverse_transfer: true, refund_application_fee: true } : {}), metadata: { reason: why } },
       { idempotencyKey: `auto-refund-${pi.id}` },
     );
   } catch (e) {
@@ -186,6 +186,7 @@ async function fulfilTicket(pi: Stripe.PaymentIntent): Promise<FulfilResult> {
     stripe_payment_intent_id: pi.id,
     platform_fee_percent: m.platform_fee_percent ? Number(m.platform_fee_percent) : null,
     platform_fee_amount: m.platform_fee_amount ? Number(m.platform_fee_amount) / 100 : null,
+    funds_held: m.hold_model === 'settle-2026-12',
   };
 
   // 1. Already fulfilled for this payment?
@@ -318,6 +319,14 @@ Deno.serve(async (req: Request) => {
     if (event.type === 'payment_intent.succeeded') {
       const pi = event.data.object as Stripe.PaymentIntent;
       if (pi.metadata?.type === 'promotion') await applyPromotion(pi);
+      else if (pi.metadata?.type === 'staff_pay' && pi.metadata?.invite_id) {
+        // Host paid a booked staff member by card. Recorded here, not by the
+        // app (the app can no longer write event_talent payment fields).
+        const { error } = await supabaseAdmin.from('event_talent')
+          .update({ payment_status: 'paid', stripe_payment_intent_id: pi.id, paid_at: new Date().toISOString() })
+          .eq('id', pi.metadata.invite_id);
+        if (error) { console.error('staff_pay record failed', pi.id, error); throw error; }
+      }
       else if (pi.metadata?.event_id && pi.metadata?.ticket_price_cents && !pi.metadata?.type) {
         try {
           await fulfilTicket(pi);

@@ -35,7 +35,7 @@ import { useStripe } from '@stripe/stripe-react-native';
 import { fetchEventById, type EventRecord } from '../../../lib/eventsStore';
 import { getSession } from '../../../lib/authStore';
 import { AccessRestricted } from '../../../components/AccessRestricted';
-import { createStaffPaymentIntent, markInvitePaid } from '../../../lib/eventRolesStore';
+import { createStaffPaymentIntent } from '../../../lib/eventRolesStore';
 import { loadPerformers, getPerformers, type PerformerRecord } from '../../../lib/performerStore';
 import { colors as C } from '../../../src/theme/colors';
 import { goBack } from '../../../lib/nav';
@@ -440,7 +440,7 @@ function TalentRow({
                 throw new Error(presentError.message);
               }
 
-              await markInvitePaid(invite.id, paymentIntentId);
+              // Recorded server-side by stripe-connect-webhook (staff_pay).
               onPaid(invite.id, paymentIntentId);
               Alert.alert('✅ Paid', `${invite.stageName ?? 'Staff'} has been paid.`);
             } catch (err) {
@@ -1101,8 +1101,14 @@ export default function RosterScreen() {
             </Text>
             <Text style={{ color: C.textMuted, fontSize: 13, lineHeight: 19 }}>
               {allAccepted} confirmed staff · estimated ${totalPayout.toFixed(0)} total.
-              Tap each staff member's "Pay" button above to send via Venmo.
+              After the show, tap Settle Show to pay everyone out of ticket sales. You can still pay someone now by card with their "Pay" button.
             </Text>
+            <Pressable
+              onPress={() => router.push(`/event/${eventId}/settle` as any)}
+              style={{ marginTop: 10, backgroundColor: '#34D399', borderRadius: 10, paddingVertical: 10, alignItems: 'center' }}
+            >
+              <Text style={{ color: C.navy, fontWeight: '800', fontSize: 13 }}>Settle Show</Text>
+            </Pressable>
           </View>
         )}
 

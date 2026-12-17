@@ -244,6 +244,42 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // Held ticket sale (Dec 2026 model) on a show that's already been settled:
+    // the host was paid for this ticket, so take it back from their settlement
+    // payout. If that fails, it's added to what the host owes. Before
+    // settlement there's nothing to pull back: the money is still with Sequins.
+    if (!transferId && itemType === 'ticket' && pi.metadata?.hold_model === 'settle-2026-12') {
+      const occKey = item.occurrence_start ? new Date(item.occurrence_start).toISOString() : 'single';
+      const { data: settled } = await supabaseAdmin.from('show_settlements')
+        .select('id, host_transfer_ids, refunded_after_cents')
+        .eq('event_id', item.event_id).eq('occurrence_key', occKey).eq('status', 'settled').maybeSingle();
+      if (settled) {
+        let left = refundCents;
+        for (const tid of settled.host_transfer_ids ?? []) {
+          if (left <= 0) break;
+          try {
+            const tr = await stripe.transfers.retrieve(tid);
+            const take = Math.min(left, tr.amount - tr.amount_reversed);
+            if (take > 0) {
+              await stripe.transfers.createReversal(tid, { amount: take, metadata: { item_type: itemType, item_id: itemId } });
+              left -= take;
+            }
+          } catch (e) {
+            console.warn('post-settlement reversal failed', tid, e);
+          }
+        }
+        if (left > 0) {
+          await supabaseAdmin.from('host_charges').insert({
+            host_id: sellerId, event_id: item.event_id, reason: 'refund_after_settlement',
+            amount: left / 100, unrecovered_sales: left / 100, status: 'owed',
+          });
+        }
+        await supabaseAdmin.from('show_settlements')
+          .update({ refunded_after_cents: Number(settled.refunded_after_cents ?? 0) + refundCents })
+          .eq('id', settled.id);
+      }
+    }
+
     const refund = await stripe.refunds.create({
       payment_intent: item.stripe_payment_intent_id,
       amount: refundCents,
