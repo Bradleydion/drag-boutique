@@ -15,7 +15,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 //   settle  (host)  → pay everyone. Body: eventId, occurrenceStart?, items?, topupPaymentIntentId?
 //                      items: [{ inviteId, amount (dollars), noShow }]
 //   auto    (cron)  → settle every show date that ended 48h+ ago, retry held talent pay.
-//                      Needs header x-cron-secret = SETTLE_CRON_SECRET.
+//                      Needs header x-cron-secret = Vault secret settle_cron_secret.
 //
 // Settling is once per show date (unique event_id + occurrence_key).
 
@@ -274,7 +274,7 @@ async function settle(ev: EventRow, occurrenceStart: string | null, by: 'host' |
         // Money stays with Sequins until they finish Payout Setup; the cron retries.
         await admin.from('show_settlement_items').upsert({ ...base, status: 'held', error: 'Payout Setup not finished' }, { onConflict: 'settlement_id,event_talent_id' });
         await notify(person.talentUserId, 'You have pay waiting',
-          `${money(person.amountCents)} for ${showName} is waiting for you. Finish Payout Setup in your Profile to get it.`, '/payout-setup');
+          `${money(person.amountCents)} for ${showName} is waiting for you. Finish Payout Setup in your Profile to get it.`, '/payouts/setup');
         continue;
       }
       const ids = await payOut(person.amountCents, dest, group, pool, `settle-${settlementId}-${person.inviteId}`,
@@ -288,20 +288,21 @@ async function settle(ev: EventRow, occurrenceStart: string | null, by: 'host' |
         `${money(person.amountCents)} for ${showName} is on its way to your bank.`, '/(tabs)/profile');
     }
 
-    // 2. Balance the host owes from cancelled shows: kept by Sequins (no transfer).
-    if (p.owedKept > 0) {
-      await admin.from('host_charge_collections').insert({
-        host_id: ev.host_id, payment_intent_id: `settlement:${settlementId}`, amount: p.owedKept / 100, status: 'collected',
-      });
-    }
-
-    // 3. Host
+    // 2. Host
     let hostIds: string[] = [];
     if (hostCents > 0) {
       const dest = await payoutAccountFor(ev.host_id);
       if (!dest) throw new Error('Host Payout Setup isn’t finished.');
       hostIds = await payOut(hostCents, dest, group, pool, `settle-${settlementId}-host`,
         { type: 'host_settlement', event_id: ev.id, settlement_id: settlementId });
+    }
+
+    // 3. Balance the host owes from cancelled shows: kept by Sequins (no transfer).
+    //    Recorded after the host payout so a failed run can't record it twice.
+    if (p.owedKept > 0) {
+      await admin.from('host_charge_collections').insert({
+        host_id: ev.host_id, payment_intent_id: `settlement:${settlementId}`, amount: p.owedKept / 100, status: 'collected',
+      });
     }
 
     const { data: done } = await admin.from('show_settlements').update({
@@ -367,7 +368,7 @@ async function autoSettle() {
     const { data: s } = await admin.from('show_settlements').select('status, settled_at, created_at')
       .eq('event_id', ev.id).eq('occurrence_key', occurrenceKey(occ)).maybeSingle();
     if (s?.status === 'settled') continue;
-    // needs_host: nag once a day, don't retry automatically.
+    // needs_host: the host was notified; they settle it themselves.
     if (s?.status === 'needs_host') continue;
     try {
       const out = await settle(ev, occ, 'auto');
@@ -388,8 +389,10 @@ Deno.serve(async (req) => {
     const action = body.action ?? 'quote';
 
     if (action === 'auto') {
-      const secret = Deno.env.get('SETTLE_CRON_SECRET');
-      if (!secret || req.headers.get('x-cron-secret') !== secret) return json({ error: 'Forbidden' }, 403);
+      // The cron job sends a secret kept in Supabase Vault (migration settle_shows_cron).
+      const provided = req.headers.get('x-cron-secret') ?? '';
+      const { data: ok } = await admin.rpc('settle_cron_secret_ok', { p_secret: provided });
+      if (ok !== true) return json({ error: 'Forbidden' }, 403);
       return json(await autoSettle());
     }
 

@@ -10,6 +10,26 @@ export type WhatsNewItem = { emoji: string; title: string; body: string };
 export type WhatsNewRelease = { headline: string; items: WhatsNewItem[] };
 
 export const RELEASES: Record<string, WhatsNewRelease> = {
+  '1.3.0': {
+    headline: 'Settle Show 💸',
+    items: [
+      {
+        emoji: '🔒',
+        title: 'Ticket money waits for the show',
+        body: 'Hosts: ticket sales are now held until your show is over, so refunds and cancellations never come out of your pocket.',
+      },
+      {
+        emoji: '💸',
+        title: 'Pay your whole lineup in one tap',
+        body: 'After the show, open Settle in Organize. Everyone gets the pay they agreed to, you get the rest. Forget to settle? We do it for you 48 hours after the show.',
+      },
+      {
+        emoji: '🔢',
+        title: 'See your app version',
+        body: 'The version and build number are at the bottom of your Profile, handy if you ever need help.',
+      },
+    ],
+  },
   '1.2.1': {
     headline: 'Make your profile yours ✨',
     items: [

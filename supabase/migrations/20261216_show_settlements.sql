@@ -77,7 +77,7 @@ revoke insert, update, delete on public.show_settlements, public.show_settlement
 -- app to those columns are silently ignored, so old app builds that still call
 -- markInvitePaid() don't show an error (the webhook records the payment now).
 create or replace function public.event_talent_guard_client_write()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql set search_path = public as $$  -- not SECURITY DEFINER: current_user must be the caller
 begin
   if current_user not in ('authenticated', 'anon') then
     return new;  -- service_role / SQL editor
@@ -113,12 +113,31 @@ create trigger event_talent_aa_guard_client_write
 alter table public.event_talent alter column payment_status set default 'unpaid';
 
 -- ── Auto-settle every hour ───────────────────────────────────────────────────
--- Replace CRON_SECRET_HERE with the SETTLE_CRON_SECRET edge function secret.
--- select cron.schedule('settle-shows', '7 * * * *', $cron$
---   select net.http_post(
---     url := 'https://vrlsphktnvxrbuwwuvpk.supabase.co/functions/v1/settle-show',
---     headers := '{"Content-Type":"application/json","x-cron-secret":"CRON_SECRET_HERE"}'::jsonb,
---     body := '{"action":"auto"}'::jsonb,
---     timeout_milliseconds := 120000
---   );
--- $cron$);
+-- Applied separately as migration settle_shows_cron (Dec 17): a random secret
+-- in Vault (settle_cron_secret), public.settle_cron_secret_ok() for the
+-- function to check it, and pg_cron job 'settle-shows' at :07 every hour.
+do $$
+begin
+  if not exists (select 1 from vault.secrets where name = 'settle_cron_secret') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'settle_cron_secret', 'settle-show cron auth');
+  end if;
+end $$;
+
+create or replace function public.settle_cron_secret_ok(p_secret text)
+returns boolean language sql security definer set search_path = public, vault as $fn$
+  select coalesce(length(p_secret) >= 32 and p_secret = (select decrypted_secret from vault.decrypted_secrets where name = 'settle_cron_secret'), false);
+$fn$;
+revoke all on function public.settle_cron_secret_ok(text) from public, anon, authenticated;
+grant execute on function public.settle_cron_secret_ok(text) to service_role;
+
+select cron.schedule('settle-shows', '7 * * * *', $cron$
+  select net.http_post(
+    url := 'https://vrlsphktnvxrbuwwuvpk.supabase.co/functions/v1/settle-show',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'settle_cron_secret')
+    ),
+    body := '{"action":"auto"}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+$cron$);
