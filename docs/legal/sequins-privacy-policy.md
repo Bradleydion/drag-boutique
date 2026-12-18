@@ -1,6 +1,6 @@
 # Sequins Privacy Policy
 
-**Last Updated: September 16, 2026**
+**Last Updated: December 17, 2026**
 
 Sequins ("Sequins," "we," "us," or "our") is operated by The Bradley Project LLC. This Privacy Policy explains what information we collect through the Sequins mobile app and related services (the "Service"), how we use it, and the choices you have. By using Sequins, you agree to the practices described here.
 
@@ -15,7 +15,8 @@ If you have questions about this policy, contact us at **bradleydion@thebradleyp
 - **Profile information**: stage name/display name, bio, profile and event photos you upload, social media links (e.g., Instagram, TikTok), and role information if you sign up as a performer, host, or venue.
 - **Phone number**: performers may add a phone number to their profile for booking purposes. It is shown only to hosts who have booked that performer, not to the public.
 - **Content you create**: event listings, performer/talent role postings, marketplace listings (including sale, swap, and commission listings), booking requests, and other content you submit within the app.
-- **Transaction information**: ticket purchases, marketplace and commission sales, booking requests and confirmations, tips, Sequins Pro subscription payments, and promoted-placement payments, all processed through our payment processor (see *Payments* below).
+- **Transaction information**: ticket purchases, marketplace and commission sales, booking requests and confirmations, the pay agreed for a booking, show settlements (what each person on a show's lineup and the host were paid), tips, Sequins Pro subscriptions, and promoted placements (see *Payments* below).
+- **Location you type in**: if you're a performer, the home city you add to your profile, and any city or ZIP code you type to search an area on Discover.
 - **Communications**: information you provide when you contact us for support.
 
 ### Information collected automatically
@@ -24,7 +25,7 @@ If you have questions about this policy, contact us at **bradleydion@thebradleyp
 - **Push notification token**: if you allow notifications, we store a device push token so we can send you updates about bookings, tickets, and events.
 - **Photo library / camera access**: if you choose to upload a profile, event, or listing photo, the app requests permission to access your photo library (and camera, if you use it) solely to let you select or take that image.
 
-We do **not** collect precise GPS location from your device. Event and venue locations shown in the app are the addresses entered by event organizers, not your device's location.
+**Device location (optional).** If you tap "Use my location" on Discover, the app asks for permission to read your device's approximate location, rounded to about 1 km, to sort shows by distance. Your location stays on your phone: it is not sent to our servers or saved to your account. Event and venue locations shown in the app are the addresses entered by event organizers. We convert those addresses, and a performer's home city, into map coordinates so the app can show how far away they are.
 
 ---
 
@@ -34,7 +35,8 @@ We use the information we collect to:
 - Create and maintain your account and profile
 - Operate core features: event discovery, booking requests, ticketing, and the marketplace
 - Process payments for ticket purchases, marketplace and commission sales, tips, subscriptions, and promoted placement (through our payment processor)
-- Process payouts to performers, hosts, and event-day staff (through our payment processor)
+- Process payouts to performers, hosts, and event-day staff (through our payment processor), including holding ticket sales until a show ends and settling them to the lineup and host
+- Show shows near you and how far away they are
 - Send you notifications about bookings, ticket purchases, invites, payments, and account activity
 - Maintain the security and reliability of the Service, including diagnosing and fixing crashes and errors
 - Respond to support requests
@@ -48,7 +50,7 @@ We do not sell your personal information, and we do not use third-party advertis
 
 We share information only as needed to operate the Service:
 
-- **Service providers.** We use third-party providers to run Sequins, including a backend database and authentication provider, a payment processor, an error-monitoring/diagnostics provider, and push-notification delivery infrastructure. These providers process data on our behalf and are not permitted to use it for their own purposes.
+- **Service providers.** We use third-party providers to run Sequins, including a backend database and authentication provider, a payment processor, an in-app purchase manager, an email delivery provider (for account emails and in-app messages), mapping services that turn addresses, cities and ZIP codes into map coordinates (the text is sent without your name or account), an error-monitoring/diagnostics provider, and push-notification delivery infrastructure. These providers process data on our behalf and are not permitted to use it for their own purposes.
 - **Other users.** Profile information, event listings, and marketplace listings you choose to make public are visible to other users of the app, consistent with how the feature works (for example, a performer profile or event listing is public by design). A performer's phone number is visible only to a host who has booked them.
 - **Payments.** See the *Payments* section below.
 - **Legal reasons.** We may disclose information if required by law, or to protect the rights, safety, or property of Sequins, our users, or the public.
@@ -60,11 +62,13 @@ We do not otherwise share your personal information with third parties for their
 
 ## 4. Payments
 
-All payments on Sequins — ticket purchases, marketplace and commission sales, tips, Sequins Pro subscription charges, and promoted-placement payments — are processed through **Stripe**, our payment processor. Sequins does not store your full card number; payment card details are handled directly by Stripe under its own privacy and security practices ([stripe.com/privacy](https://stripe.com/privacy)).
+Ticket purchases, marketplace and commission sales, tips, and event-staff payments on Sequins are processed through **Stripe**, our payment processor. Sequins Pro subscriptions and promoted placements bought inside the app are processed by **Apple** (App Store) or **Google** (Google Play), and we use **RevenueCat** to keep track of which purchases are active on your account; we receive the purchase status, not your card details. Sequins does not store your full card number; payment card details are handled directly by Stripe under its own privacy and security practices ([stripe.com/privacy](https://stripe.com/privacy)).
 
 To receive ticket, commission, marketplace, tip, or event-staff payouts, performers, hosts, and event-day staff (e.g., DJs, door staff, photographers) set up a connected payout account through Stripe, which collects the information Stripe requires to verify identity and send payouts (such as name, date of birth, and bank account details). Sequins does not store your bank account number; that information is held by Stripe.
 
 Tips and event-staff payments are passed through in full — Sequins does not take a fee from tips or from payments a host makes to event-day staff.
+
+Ticket money for a show is held by Stripe on Sequins' behalf until the show ends, then paid out to the lineup and host when the show is settled. We keep a record of each settlement (who was paid, how much, and when) so hosts and talent can see it in the app and for accounting.
 
 ---
 
@@ -84,6 +88,7 @@ When you use "Message" or "Contact Seller" in the app, we email your note to the
 - **Delete your account.** You can permanently delete your account and associated personal data from Profile > Delete Account, or by contacting us at **bradleydion@thebradleyproject.com**. We will process such requests within a reasonable timeframe, subject to the retention exceptions described above.
 - **Push notifications.** You can disable push notifications at any time in your device settings.
 - **Photo/camera permissions.** You can revoke photo library or camera access at any time in your device settings; this may limit your ability to upload photos.
+- **Location.** Location access is optional. You can turn it off in your device settings at any time and still search shows by city or ZIP code.
 - **California residents (CCPA).** You have the right to know, delete, and opt out of the sale of personal information. We do not sell your data.
 - **EU/UK residents (GDPR).** You have the right to access, rectify, erase, restrict processing, and port your data. Contact us at **bradleydion@thebradleyproject.com** to exercise these rights.
 
