@@ -22,6 +22,8 @@ export type Subscription = {
   stripeBacked?: boolean;
   // 'app_store' | 'play_store' when billed through Apple / Google; null otherwise
   store?: 'app_store' | 'play_store' | null;
+  // true for full-access accounts (the Sequins owner): promoting is free
+  freeBoosts?: boolean;
 };
 
 const FREE_SUB: Subscription = { tier: 'free', status: 'inactive' };
@@ -46,6 +48,9 @@ export function isPro(): boolean {
   if (!s.stripeBacked) return end !== null && end > Date.now();
   return end === null || end + PAID_GRACE_MS > Date.now();
 }
+/** True if this account promotes shows and profiles for free. The server checks
+ *  this again in apply_free_boost(), so it only decides what the app shows. */
+export function hasFreeBoosts(): boolean { return _subscription.freeBoosts === true; }
 export function subscriptionLoaded(): boolean { return _loaded; }
 
 export async function loadSubscription(): Promise<void> {
@@ -54,7 +59,7 @@ export async function loadSubscription(): Promise<void> {
 
   const { data, error } = await supabase
     .from('subscriptions')
-    .select('tier, status, current_period_end, stripe_subscription_id, store')
+    .select('tier, status, current_period_end, stripe_subscription_id, store, free_boosts')
     .eq('user_id', session.user.id)
     .maybeSingle();
 
@@ -65,6 +70,7 @@ export async function loadSubscription(): Promise<void> {
       currentPeriodEnd: data.current_period_end ?? undefined,
       stripeBacked: !!data.stripe_subscription_id || !!data.store,
       store: data.store ?? null,
+      freeBoosts: data.free_boosts === true,
     };
   } else {
     _subscription = FREE_SUB;

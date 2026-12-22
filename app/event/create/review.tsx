@@ -8,8 +8,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { getDraft, resetDraft, updateDraft } from '../../../lib/createEventStore';
 import { publishDraft } from '../../../lib/eventsStore';
-import { parseTierLimitError } from '../../../lib/subscriptionStore';
-import { purchaseBoost, PROMOTION_PRICE_LABEL, PROMOTION_DAYS } from '../../../lib/promotionStore';
+import { hasFreeBoosts, parseTierLimitError } from '../../../lib/subscriptionStore';
+import { purchaseBoost, boostPriceLabel, PROMOTION_DAYS } from '../../../lib/promotionStore';
 import { useStripe } from '@stripe/stripe-react-native';
 import { checkPayoutsBeforePaidPublish } from '../../../lib/payoutStore';
 import { saveEventRoles, inviteTalentToRole, roleLabel } from '../../../lib/eventRolesStore';
@@ -280,7 +280,7 @@ export default function CreateEvent_Review() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Text style={{ fontSize: 20, color: GOLD }}>✦</Text>
                   <Text style={{ color: promoted ? GOLD : C.textPrimary, fontWeight: '900', fontSize: 15 }}>
-                    Promote this event — {PROMOTION_PRICE_LABEL}
+                    Promote this event — {boostPriceLabel()}
                   </Text>
                 </View>
                 <Switch
@@ -299,7 +299,9 @@ export default function CreateEvent_Review() {
               {promoted && (
                 <View style={{ marginTop: 10, backgroundColor: GOLD + '22', borderRadius: 8, padding: 10 }}>
                   <Text style={{ color: GOLD, fontWeight: '700', fontSize: 12 }}>
-                    ✦ You'll be asked to pay {PROMOTION_PRICE_LABEL} right after your event publishes.
+                    {hasFreeBoosts()
+                      ? '✦ Free on your account. It starts as soon as your event publishes.'
+                      : `✦ You'll be asked to pay ${boostPriceLabel()} right after your event publishes.`}
                   </Text>
                 </View>
               )}

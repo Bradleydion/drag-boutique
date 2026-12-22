@@ -210,7 +210,9 @@ export default function SubscriptionScreen() {
               </Text>
               <Text style={{ color: colors.textSecondary, fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
                 {pro
-                  ? comped
+                  ? sub.freeBoosts
+                    ? 'Full access: unlimited events, weekly recurring shows and free promotion. No charge and no end date.'
+                    : comped
                     ? `Founding member: Pro is free through ${renewalDate}. Unlimited events and weekly recurring shows until then.`
                     : `You're all set with unlimited events and weekly recurring shows.${renewalDate ? ` Renews ${renewalDate}.` : ''}`
                   : eventsThisMonth != null

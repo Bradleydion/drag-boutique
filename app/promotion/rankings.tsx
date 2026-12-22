@@ -15,11 +15,12 @@ import { loadMyPerformerProfile } from '../../lib/performerStore';
 import {
   getHostEventRankings,
   getPerformerRanking,
-  PROMOTION_PRICE_LABEL,
+  boostPriceLabel,
   PROMOTION_DAYS,
   type EventRanking,
   type PerformerRanking,
 } from '../../lib/promotionStore';
+import { hasFreeBoosts, loadSubscription } from '../../lib/subscriptionStore';
 import { colors as C } from '../../src/theme/colors';
 
 const GOLD = '#F59E0B';
@@ -38,6 +39,7 @@ export default function RankingsScreen() {
       const userId = getSession()?.user?.id;
 
       async function run() {
+        await loadSubscription();
         if (role === 'host' && userId) {
           await loadHostEvents();
           const rankings = await getHostEventRankings(userId);
@@ -92,7 +94,7 @@ function ExplainerCard() {
       <Text style={{ color: C.textSecondary, fontSize: 13, lineHeight: 19 }}>
         This is the same order fans see in Discover: promoted listings float to
         the top first, everything else follows in date/alphabetical order.
-        Promoting moves you to position #1 for {PROMOTION_DAYS} days, {PROMOTION_PRICE_LABEL} a pop.
+        Promoting moves you to position #1 for {PROMOTION_DAYS} days, {hasFreeBoosts() ? 'free on your account' : `${boostPriceLabel()} a pop`}.
       </Text>
     </View>
   );

@@ -25,7 +25,7 @@ import { fetchEventById, updateEvent } from '../../../lib/eventsStore';
 import { getSession } from '../../../lib/authStore';
 import { AccessRestricted } from '../../../components/AccessRestricted';
 import { canUseRecurringFrequency, parseTierLimitError, loadSubscription } from '../../../lib/subscriptionStore';
-import { purchaseBoost, isCurrentlyPromoted, PROMOTION_PRICE_LABEL, PROMOTION_DAYS } from '../../../lib/promotionStore';
+import { purchaseBoost, isCurrentlyPromoted, boostPriceLabel, PROMOTION_DAYS } from '../../../lib/promotionStore';
 import { useStripe } from '@stripe/stripe-react-native';
 import { colors as C } from '../../../src/theme/colors';
 import { goBack } from '../../../lib/nav';
@@ -459,7 +459,7 @@ export default function EditEventScreen() {
           >
             {promoting ? <ActivityIndicator color={C.navy} /> : (
               <Text style={{ color: '#1A1A2E', fontWeight: '800', fontSize: 14 }}>
-                {isCurrentlyPromoted(true, promotedUntil) ? `Renew — ${PROMOTION_PRICE_LABEL}` : `Promote — ${PROMOTION_PRICE_LABEL}`}
+                {isCurrentlyPromoted(true, promotedUntil) ? `Renew — ${boostPriceLabel()}` : `Promote — ${boostPriceLabel()}`}
               </Text>
             )}
           </Pressable>

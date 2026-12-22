@@ -35,7 +35,8 @@ import {
 import { getSession, updateDisplayName } from '../../../lib/authStore';
 import { AccessRestricted } from '../../../components/AccessRestricted';
 import { type RoleKey } from '../../../lib/eventRolesStore';
-import { purchaseBoost, isCurrentlyPromoted, PROMOTION_PRICE_LABEL, PROMOTION_DAYS } from '../../../lib/promotionStore';
+import { loadSubscription } from '../../../lib/subscriptionStore';
+import { purchaseBoost, isCurrentlyPromoted, boostPriceLabel, PROMOTION_DAYS } from '../../../lib/promotionStore';
 import { useStripe } from '@stripe/stripe-react-native';
 import { colors as C } from '../../../src/theme/colors';
 import { goBack } from '../../../lib/nav';
@@ -71,6 +72,12 @@ export default function EditPerformerProfile() {
   const [nameStatus,        setNameStatus]        = useState<StageNameStatus>('unknown');
 
   const GOLD = '#F59E0B';
+
+  // The Promote button's price depends on the account (see boostPriceLabel)
+  const [, rerenderAfterSubLoad] = useState(0);
+  useEffect(() => {
+    loadSubscription().then(() => rerenderAfterSubLoad(n => n + 1));
+  }, []);
 
   // Load current profile values
   useEffect(() => {
@@ -452,7 +459,7 @@ export default function EditPerformerProfile() {
           >
             {promoting ? <ActivityIndicator color={C.navy} /> : (
               <Text style={{ color: '#1A1A2E', fontWeight: '800', fontSize: 14 }}>
-                {isCurrentlyPromoted(true, promotedUntil) ? `Renew — ${PROMOTION_PRICE_LABEL}` : `Promote — ${PROMOTION_PRICE_LABEL}`}
+                {isCurrentlyPromoted(true, promotedUntil) ? `Renew — ${boostPriceLabel()}` : `Promote — ${boostPriceLabel()}`}
               </Text>
             )}
           </Pressable>
