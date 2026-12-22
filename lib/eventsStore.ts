@@ -3,7 +3,7 @@ import { supabase } from './supabase';
 import { getSession } from './authStore';
 import type { DraftEvent } from './createEventStore';
 import { addNotification } from './notificationsStore';
-import { fetchPerformerById } from './performerStore';
+import { fetchPerformerById, requestGeocode } from './performerStore';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -378,6 +378,9 @@ export async function publishDraft(d: DraftEvent): Promise<EventRecord> {
   const record = rowToEvent(data);
   _hostEvents = [record, ..._hostEvents];
 
+  // Put the new show on the map now, so Discover can say how far away it is.
+  requestGeocode();
+
   // Notify tagged performers (non-fatal, fire-and-forget)
   if (d.performerIds && d.performerIds.length > 0) {
     const eventTitle = d.title ?? 'Untitled Event';
@@ -472,6 +475,9 @@ export async function updateEvent(
   const idx = _hostEvents.findIndex(e => e.id === eventId);
   if (idx >= 0) _hostEvents[idx] = record;
   else _hostEvents = [record, ..._hostEvents];
+
+  // Changing the address clears the saved map location, so look it up again.
+  if (record.venue?.lat == null) requestGeocode();
 
   return record;
 }

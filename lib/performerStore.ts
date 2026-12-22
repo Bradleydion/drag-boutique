@@ -344,7 +344,7 @@ export function formatHomeBase(p: { homeCity?: string; homeState?: string }): st
   return [p.homeCity, p.homeState].filter(Boolean).join(', ');
 }
 
-/** Ask the server to turn new home cities into map coordinates now instead of within 15 minutes. */
+/** Ask the server to put new shows and home cities on the map now instead of within 15 minutes. */
 export function requestGeocode(): void {
   supabase.functions.invoke('geocode-events', { body: {} }).catch(() => {});
 }

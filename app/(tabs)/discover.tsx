@@ -130,8 +130,10 @@ function filterAndSort(
       if (evCity !== city) return false;
     } else if (area && radius !== 'any') {
       // Distance filter only applies when no specific city is picked.
+      // A show we can't place yet (just published, or an address we couldn't look
+      // up) stays in the list: better shown without a distance than hidden.
       const d = dist.get(e.id);
-      if (d == null || d > radius) return false;
+      if (d != null && d > radius) return false;
     }
 
     const t = new Date(e.datetimeStart).getTime();
