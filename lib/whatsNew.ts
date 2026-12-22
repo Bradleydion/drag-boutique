@@ -10,6 +10,26 @@ export type WhatsNewItem = { emoji: string; title: string; body: string };
 export type WhatsNewRelease = { headline: string; items: WhatsNewItem[] };
 
 export const RELEASES: Record<string, WhatsNewRelease> = {
+  '1.3.1': {
+    headline: 'Meet the talent 💃',
+    items: [
+      {
+        emoji: '🖼️',
+        title: 'Talent cards',
+        body: 'Discover now shows performers as photo cards. Prefer the list? Tap the rows button and we’ll remember.',
+      },
+      {
+        emoji: '🏠',
+        title: 'Performers: add your home base',
+        body: 'Your city now shows on your card, so local fans and hosts can find you. Add it under Edit Profile.',
+      },
+      {
+        emoji: '🔎',
+        title: 'Search by role',
+        body: 'Looking for a DJ or an MC? Type it in the Talent search.',
+      },
+    ],
+  },
   '1.3.0': {
     headline: 'Settle Show 💸',
     items: [

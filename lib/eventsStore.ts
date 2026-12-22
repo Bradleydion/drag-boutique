@@ -272,20 +272,26 @@ export function upcomingOccurrences(e: EventRecord, count = 8): string[] {
   return out;
 }
 
-/** Load upcoming events where this performer is tagged. */
+/** Load upcoming shows where this performer is tagged, soonest first. Repeating
+ *  shows are listed at their next date, the same as in Discover. */
 export async function loadPerformerEvents(performerId: string): Promise<EventRecord[]> {
+  const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('events')
     .select('*')
     .contains('performer_ids', [performerId])
-    .gte('datetime_start', new Date().toISOString())
-    .order('datetime_start', { ascending: true });
+    .or(`datetime_start.gte.${now},is_recurring.eq.true`);
 
   if (error) {
     console.warn('[eventsStore] loadPerformerEvents error:', error.message);
     return [];
   }
-  return (data ?? []).map(rowToEvent).filter(e => !e.cancelledAt);
+  return (data ?? [])
+    .map(rowToEvent)
+    .filter(e => !e.cancelledAt)
+    .map(rollToNextOccurrence)
+    .filter((e): e is EventRecord => !!e?.datetimeStart && Date.parse(e.datetimeStart) >= Date.parse(now))
+    .sort((a, b) => Date.parse(a.datetimeStart!) - Date.parse(b.datetimeStart!));
 }
 
 /** Load all events belonging to the current host into the local cache. */
