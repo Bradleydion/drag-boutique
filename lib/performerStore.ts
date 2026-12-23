@@ -64,8 +64,8 @@
 //     ('p5','Honey Badger','Comedy drag. Absolutely unhinged. You''ve been warned.','https://picsum.photos/seed/honey/300/300','Chicago. Takes no prisoners.','honeybadgerdrag','https://instagram.com/honeybadgerdrag',null,false,null,null),
 //     ('p6','Valentina Vex','Ballroom legend. Vogue, runway, realness.','https://picsum.photos/seed/vex/300/300','New York City. Nationwide bookings.','valentinavex','https://instagram.com/valentinavex','https://tiktok.com/@valentinavex',false,null,null);
 
-import { performers as seedPerformers } from '../data/events';
 import { getSession, isGuest } from './authStore';
+import { roleLabel } from './eventRolesStore';
 import { supabase } from './supabase';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -92,7 +92,7 @@ export type PerformerRecord = {
   createdAt?: string;
   isPromoted?: boolean;
   promotedUntil?: string | null; // real source of truth for "currently boosted" -- see lib/promotionStore.ts
-  // Talent roles — populated via loadTalentRoles()
+  // Talent roles, main one first — filled in by loadPerformers()
   roles?: TalentProfileRole[];
 };
 
@@ -104,20 +104,9 @@ export type TalentProfileRole = {
   isPrimary: boolean;
 };
 
-export type UpcomingShow = {
-  id: string;
-  title: string;
-  datetimeStart: string;
-  venueName?: string;
-  venueCity?: string;
-  price: number;
-  imageUrl?: string;
-};
-
 // ─── Local cache ──────────────────────────────────────────────────────────────
 
 let _performers: PerformerRecord[] = [];
-let _loaded = false;
 
 // ─── Mappers ──────────────────────────────────────────────────────────────────
 
@@ -146,49 +135,36 @@ function rowToPerformer(row: Record<string, any>): PerformerRecord {
   };
 }
 
-function seedToRecord(p: any): PerformerRecord {
-  return {
-    id:                 p.id,
-    stageName:          p.stageName,
-    bio:                p.bio,
-    photoUrl:           p.photoUrl,
-    bookingInfo:        p.bookingInfo,
-    instagramUrl:       p.socials?.instagram,
-    tiktokUrl:          p.socials?.tiktok,
-    websiteUrl:         p.socials?.website,
-    commissionsEnabled: p.commissionsEnabled ?? false,
-    commissionBlurb:    p.commissionInfo?.blurb,
-    commissionPricing:  p.commissionInfo?.pricingNotes,
-  };
-}
-
 // ─── Bootstrap ───────────────────────────────────────────────────────────────
 
-/** Load all performers from Supabase into the local cache. Falls back to seed data. */
+/** Load all performers (with their roles) from Supabase into the local cache.
+ *  If the request fails, whatever was loaded before is kept. */
 export async function loadPerformers(): Promise<void> {
-  const { data, error } = await supabase
-    .from('performers')
-    .select('*')
-    .order('stage_name', { ascending: true });
+  const [{ data, error }, { data: roleRows }] = await Promise.all([
+    supabase.from('performers').select('*').order('stage_name', { ascending: true }),
+    supabase.from('talent_profile_roles').select('*').order('is_primary', { ascending: false }),
+  ]);
 
-  if (error || !data || data.length === 0) {
-    _performers = seedPerformers.map(seedToRecord);
-    _loaded = true;
+  if (error || !data) {
+    console.warn('[performerStore] loadPerformers error:', error?.message);
     return;
   }
 
-  _performers = data.map(rowToPerformer);
-  _loaded = true;
+  const rolesByTalent = new Map<string, TalentProfileRole[]>();
+  for (const row of roleRows ?? []) {
+    const role = rowToTalentRole(row);
+    rolesByTalent.set(role.talentId, [...(rolesByTalent.get(role.talentId) ?? []), role]);
+  }
+  _performers = data.map(row => ({ ...rowToPerformer(row), roles: rolesByTalent.get(row.id) ?? [] }));
 }
 
 // ─── Reads ────────────────────────────────────────────────────────────────────
 
 export function getPerformers(): PerformerRecord[] {
-  if (!_loaded) return seedPerformers.map(seedToRecord);
   return _performers;
 }
 
-/** Fetch a single performer by ID. Checks cache → Supabase → seed data. */
+/** Fetch a single performer by ID. Checks cache → Supabase. */
 export async function fetchPerformerById(id: string): Promise<PerformerRecord | null> {
   // Cache hit
   const cached = _performers.find(p => p.id === id);
@@ -207,9 +183,7 @@ export async function fetchPerformerById(id: string): Promise<PerformerRecord | 
     return record;
   }
 
-  // Seed fallback
-  const seed = seedPerformers.find((p: any) => p.id === id);
-  return seed ? seedToRecord(seed) : null;
+  return null;
 }
 
 /** Return the cached performer profile owned by the current user, if any. */
@@ -370,7 +344,7 @@ export function formatHomeBase(p: { homeCity?: string; homeState?: string }): st
   return [p.homeCity, p.homeState].filter(Boolean).join(', ');
 }
 
-/** Ask the server to turn new home cities into map coordinates now instead of within 15 minutes. */
+/** Ask the server to put new shows and home cities on the map now instead of within 15 minutes. */
 export function requestGeocode(): void {
   supabase.functions.invoke('geocode-events', { body: {} }).catch(() => {});
 }
@@ -554,13 +528,27 @@ export async function loadTalentRoles(talentId: string): Promise<TalentProfileRo
 
   if (error) return [];
 
-  return (data ?? []).map(r => ({
+  return (data ?? []).map(rowToTalentRole);
+}
+
+function rowToTalentRole(r: Record<string, any>): TalentProfileRole {
+  return {
     id:         r.id,
     talentId:   r.talent_id,
     roleName:   r.role_name,
     customName: r.custom_name ?? undefined,
     isPrimary:  r.is_primary ?? false,
-  }));
+  };
+}
+
+/** Name of one role as shown to people, e.g. "DJ" or whatever they typed for "Other". */
+export function talentRoleName(role: TalentProfileRole): string {
+  return role.customName || roleLabel(role.roleName);
+}
+
+/** The performer's main role, or '' if they haven't picked any. */
+export function talentRoleSummary(p: PerformerRecord): string {
+  return p.roles?.length ? talentRoleName(p.roles[0]) : '';
 }
 
 /** Save (replace) the full set of roles for a talent. */
@@ -582,53 +570,6 @@ export async function saveTalentRoles(
 
   const { error } = await supabase.from('talent_profile_roles').insert(rows);
   if (error) throw new Error(error.message);
-}
-
-// ─── Upcoming shows ───────────────────────────────────────────────────────────
-
-/**
- * Fetch upcoming events for a performer.
- * Queries Supabase events with performer_ids containing this performer,
- * then falls back to static seed events for seed performers.
- */
-export async function fetchPerformerUpcomingShows(performerId: string): Promise<UpcomingShow[]> {
-  const now = new Date().toISOString();
-
-  // Try Supabase events (requires performer_ids column — see SQL setup above)
-  const { data, error } = await supabase
-    .from('events')
-    .select('id, title, datetime_start, venue_name, venue_city, ticket_price, image_url')
-    .contains('performer_ids', [performerId])
-    .gte('datetime_start', now)
-    .order('datetime_start', { ascending: true })
-    .limit(5);
-
-  if (!error && data && data.length > 0) {
-    return data.map(row => ({
-      id:            row.id as string,
-      title:         row.title as string,
-      datetimeStart: row.datetime_start as string,
-      venueName:     row.venue_name as string | undefined,
-      venueCity:     row.venue_city as string | undefined,
-      price:         (row.ticket_price as number) ?? 0,
-      imageUrl:      row.image_url as string | undefined,
-    }));
-  }
-
-  // Seed-data fallback for demo performers
-  const { events: seedEvents } = require('../data/events') as typeof import('../data/events');
-  return seedEvents
-    .filter(e => e.performerIds?.includes(performerId) && e.dateTimeStart >= now)
-    .map(e => ({
-      id:            e.id,
-      title:         e.title,
-      datetimeStart: e.dateTimeStart,
-      venueName:     e.venueName,
-      venueCity:     e.city,
-      price:         e.price,
-      imageUrl:      e.imageUrl,
-    }))
-    .slice(0, 5);
 }
 
 /** Applies a paid boost after the Stripe payment sheet reports success.

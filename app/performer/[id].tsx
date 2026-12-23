@@ -5,11 +5,9 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { isGuest, getSession } from '@/lib/authStore';
 import {
   fetchPerformerById,
-  fetchPerformerUpcomingShows,
   formatHomeBase,
   loadTalentRoles,
   type PerformerRecord,
-  type UpcomingShow,
 } from '@/lib/performerStore';
 import {
   followPerformer,
@@ -18,6 +16,7 @@ import {
   unfollowPerformer,
 } from '@/lib/followStore';
 import { createTipIntent } from '@/lib/tipStore';
+import { isUnclaimedHost, loadPerformerEvents, type EventRecord } from '@/lib/eventsStore';
 import { goBack } from '@/lib/nav';
 import { sharePerformer } from '@/lib/share';
 import { ReportBlockMenu } from '@/components/ReportBlockMenu';
@@ -70,7 +69,7 @@ export default function PerformerProfile() {
   const [following, setFollowing]     = useState(false);
   const [followerCount, setFollowerCount] = useState(0);
   const [followLoading, setFollowLoading] = useState(false);
-  const [upcomingShows, setUpcomingShows] = useState<UpcomingShow[]>([]);
+  const [upcomingShows, setUpcomingShows] = useState<EventRecord[]>([]);
   const [showTipInput, setShowTipInput] = useState(false);
   const [tipAmount, setTipAmount] = useState('');
   const [tipping, setTipping] = useState(false);
@@ -96,12 +95,12 @@ export default function PerformerProfile() {
     Promise.all([
       fetchPerformerById(id),
       getFollowerCount(id),
-      fetchPerformerUpcomingShows(id),
+      loadPerformerEvents(id),
     ]).then(([p, count, shows]) => {
       setPerformer(p);
       setFollowing(isFollowing(id));
       setFollowerCount(count);
-      setUpcomingShows(shows);
+      setUpcomingShows(shows.slice(0, 5));
       setLoading(false);
     });
   }, [id]);
@@ -495,15 +494,15 @@ export default function PerformerProfile() {
                         <Text style={{ color: colors.accent, fontSize: 12, marginTop: 2 }}>
                           {formatShowDate(show.datetimeStart)}
                         </Text>
-                        {show.venueName && (
+                        {!!show.venue?.name && (
                           <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 1 }} numberOfLines={1}>
-                            {show.venueName}{show.venueCity ? ` · ${show.venueCity}` : ''}
+                            {show.venue.name}{show.venue.city ? ` · ${show.venue.city}` : ''}
                           </Text>
                         )}
                       </View>
                       <View style={{ paddingRight: 12 }}>
                         <Text style={{ color: colors.teal, fontWeight: '800', fontSize: 13 }}>
-                          {show.price === 0 ? 'Free' : `$${show.price}`}
+                          {isUnclaimedHost(show.hostId) ? 'Venue tickets' : show.ticketing?.price ? `$${show.ticketing.price}` : 'Free'}
                         </Text>
                       </View>
                     </Pressable>

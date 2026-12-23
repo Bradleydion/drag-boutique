@@ -8,6 +8,7 @@ import { getSession, isGuest } from './authStore';
 import { markEventPromoted } from './eventsStore';
 import { markPerformerPromoted } from './performerStore';
 import { iapAvailable, buyBoostInApp } from './purchases';
+import { hasFreeBoosts, loadSubscription } from './subscriptionStore';
 import { colors as themeColors } from '../src/theme/colors';
 
 // Placeholder -- mirror of the price/duration set server-side in
@@ -15,6 +16,12 @@ import { colors as themeColors } from '../src/theme/colors';
 // Keep these in sync.
 export const PROMOTION_PRICE_LABEL = '$4.99';
 export const PROMOTION_DAYS = 7;
+
+/** What a boost costs this account: '$4.99', or 'Free' with full access.
+ *  Needs loadSubscription() to have run. */
+export function boostPriceLabel(): string {
+  return hasFreeBoosts() ? 'Free' : PROMOTION_PRICE_LABEL;
+}
 
 export type PromotionTarget = 'event' | 'performer';
 
@@ -52,7 +59,8 @@ type StripeSheet = {
 };
 
 /**
- * Buy a 7-day boost for an event or performer profile. Uses Apple / Google
+ * Get a 7-day boost for an event or performer profile. Full-access accounts
+ * get it free, with no payment sheet. Everyone else pays through Apple / Google
  * in-app purchase when available (required on iOS for digital features),
  * otherwise the Stripe payment sheet. Resolves 'done' once the boost is
  * applied on the server, or 'cancelled' if the buyer backed out.
@@ -64,6 +72,16 @@ export async function purchaseBoost(
 ): Promise<'done' | 'cancelled'> {
   const session = getSession();
   if (!session || isGuest()) throw new Error('Must be signed in to promote.');
+
+  await loadSubscription();
+  if (hasFreeBoosts()) {
+    const { error } = await supabase.rpc('apply_free_boost', {
+      p_target_type: targetType,
+      p_target_id: targetId,
+    });
+    if (error) throw new Error(error.message);
+    return 'done';
+  }
 
   if (iapAvailable()) {
     const r = await buyBoostInApp(session.user.id, targetType, targetId);

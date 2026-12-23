@@ -5,7 +5,7 @@
 // searchable city picker (replaces the city pill row, which doesn't scale).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Link, router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -17,14 +17,17 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { EventCard } from '@/components/EventCard';
+import { TalentCard } from '@/components/TalentCard';
 import { loadEvents, type EventRecord } from '@/lib/eventsStore';
 import { getFollowedIds } from '@/lib/followStore';
-import { formatHomeBase, loadPerformers, getPerformers, type PerformerRecord } from '@/lib/performerStore';
-import { roleEmoji, roleLabel } from '@/lib/eventRolesStore';
+import { formatHomeBase, loadPerformers, getPerformers, talentRoleName, type PerformerRecord } from '@/lib/performerStore';
+import { chunk, getSavedTalentLayout, saveTalentLayout, talentColumns, type TalentLayout } from '@/lib/talentLayout';
 import { isCurrentlyPromoted } from '@/lib/promotionStore';
 import { isGuest } from '@/lib/authStore';
 import { filterBlockedEvents, filterBlockedPerformers, loadModeration } from '@/lib/moderationStore';
@@ -50,6 +53,22 @@ import { colors } from '../../src/theme/colors';
 const FAN_NUDGE_KEY = '@sequins/fanNudgeDismissed';
 
 type DiscoverMode = 'events' | 'talent' | 'both';
+
+/** One line of the results list. Talent cards are grouped into lines of three. */
+type ListItem =
+  | { type: 'event'; event: EventRecord }
+  | { type: 'talent-header' }
+  | { type: 'talent-row'; performer: PerformerRecord }
+  | { type: 'talent-cards'; performers: PerformerRecord[] };
+
+function listItemKey(item: ListItem): string {
+  switch (item.type) {
+    case 'event':         return `event-${item.event.id}`;
+    case 'talent-header': return 'talent-header';
+    case 'talent-row':    return `talent-${item.performer.id}`;
+    case 'talent-cards':  return `talent-cards-${item.performers[0].id}`;
+  }
+}
 
 // ─── Filter types ─────────────────────────────────────────────────────────────
 
@@ -111,8 +130,10 @@ function filterAndSort(
       if (evCity !== city) return false;
     } else if (area && radius !== 'any') {
       // Distance filter only applies when no specific city is picked.
+      // A show we can't place yet (just published, or an address we couldn't look
+      // up) stays in the list: better shown without a distance than hidden.
       const d = dist.get(e.id);
-      if (d == null || d > radius) return false;
+      if (d != null && d > radius) return false;
     }
 
     const t = new Date(e.datetimeStart).getTime();
@@ -172,6 +193,29 @@ function Pill({ label, active, onPress }: { label: string; active: boolean; onPr
   );
 }
 
+// ─── Cards / rows switch ──────────────────────────────────────────────────────
+
+function LayoutToggle({ value, onChange }: { value: TalentLayout; onChange: (v: TalentLayout) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', borderRadius: 10, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }}>
+      {([['cards', 'grid', 'Show talent as cards'], ['rows', 'list', 'Show talent as rows']] as const).map(([val, icon, label]) => (
+        <Pressable
+          key={val}
+          onPress={() => onChange(val)}
+          hitSlop={6}
+          testID={`talent-layout-${val}`}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ selected: value === val }}
+          style={{ paddingHorizontal: 12, paddingVertical: 7, backgroundColor: value === val ? colors.teal : colors.surface }}
+        >
+          <Ionicons name={icon} size={17} color={value === val ? colors.offWhite : colors.textMuted} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function Discover() {
@@ -180,6 +224,17 @@ export default function Discover() {
   const [loading,   setLoading]     = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [mode,      setMode]        = useState<DiscoverMode>('events');
+
+  const [talentLayout, setTalentLayout] = useState<TalentLayout>('cards');
+  const columns = talentColumns(useWindowDimensions().width);
+  const hasLoaded = useRef(false);
+
+  useEffect(() => { getSavedTalentLayout().then(setTalentLayout); }, []);
+
+  function pickTalentLayout(next: TalentLayout) {
+    setTalentLayout(next);
+    saveTalentLayout(next);
+  }
 
   const [query,      setQuery]      = useState('');
   const [city,       setCity]       = useState('All Cities');
@@ -277,8 +332,10 @@ export default function Discover() {
   }
 
   async function fetchAll(isRefresh = false) {
+    // Only the first load shows the full-screen spinner. Coming back to this tab
+    // updates quietly, so people keep their place in the list.
     if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+    else if (!hasLoaded.current) setLoading(true);
     const [evData] = await Promise.all([
       loadEvents(),
       loadPerformers(),
@@ -287,8 +344,9 @@ export default function Discover() {
     // Hide anything from accounts I blocked, and anything I reported.
     setAllEvents(filterBlockedEvents(evData));
     setAllTalent(filterBlockedPerformers(getPerformers()));
-    if (isRefresh) setRefreshing(false);
-    else setLoading(false);
+    hasLoaded.current = true;
+    setRefreshing(false);
+    setLoading(false);
   }
 
   // Reload whenever tab comes into focus
@@ -324,12 +382,10 @@ export default function Discover() {
   );
 
   const talentResults = useMemo(() => {
-    const q = query.toLowerCase();
+    const q = query.toLowerCase().trim();
     return allTalent
-      .filter(p => {
-        if (q && !p.stageName.toLowerCase().includes(q) && !formatHomeBase(p).toLowerCase().includes(q)) return false;
-        return true;
-      })
+      .filter(p => !q || [p.stageName, formatHomeBase(p), ...(p.roles ?? []).map(talentRoleName)]
+        .join(' ').toLowerCase().includes(q))
       .sort((a, b) => {
         const aPromoted = isCurrentlyPromoted(a.isPromoted, a.promotedUntil);
         const bPromoted = isCurrentlyPromoted(b.isPromoted, b.promotedUntil);
@@ -365,6 +421,15 @@ export default function Discover() {
 
   const showEvents = mode === 'events' || mode === 'both';
   const showTalent = mode === 'talent' || mode === 'both';
+
+  const listItems = useMemo<ListItem[]>(() => {
+    const events: ListItem[] = showEvents ? results.map(event => ({ type: 'event', event })) : [];
+    if (!showTalent) return events;
+    const talent: ListItem[] = talentLayout === 'cards'
+      ? chunk(talentResults, columns).map(performers => ({ type: 'talent-cards', performers }))
+      : talentResults.map(performer => ({ type: 'talent-row', performer }));
+    return [...events, { type: 'talent-header' }, ...talent];
+  }, [showEvents, showTalent, results, talentResults, talentLayout, columns]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.navy }} edges={['left', 'right', 'bottom']}>
@@ -442,7 +507,7 @@ export default function Discover() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search events, venues, cities…"
+            placeholder={mode === 'talent' ? 'Search names, roles, cities…' : 'Search events, venues, cities…'}
             placeholderTextColor={colors.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
@@ -513,8 +578,8 @@ export default function Discover() {
         </Pressable>
       )}
 
-      {/* ── Date + Sort pills ─────────────────────────────────────────────── */}
-      <ScrollView
+      {/* ── Date + Sort pills (these only apply to events) ─────────────────── */}
+      {showEvents && <ScrollView
         horizontal showsHorizontalScrollIndicator={false}
         style={{ flexShrink: 0, height: 52, marginBottom: 4 }}
         contentContainerStyle={{ paddingHorizontal: 16, alignItems: 'center' }}
@@ -537,7 +602,7 @@ export default function Discover() {
         ] as [SortBy, string][]).map(([val, label]) => (
           <Pill key={val} label={label} active={sortBy === val} onPress={() => setSortBy(val)} />
         ))}
-      </ScrollView>
+      </ScrollView>}
 
       {loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -546,8 +611,8 @@ export default function Discover() {
         </View>
       ) : (
         <FlatList
-          data={showTalent && !showEvents ? talentResults : showTalent ? [...results.map(e => ({ _type: 'event' as const, data: e })), ...talentResults.map(t => ({ _type: 'talent' as const, data: t }))] : results.map(e => ({ _type: 'event' as const, data: e }))}
-          keyExtractor={(item: any) => item._type ? `${item._type}-${item.data.id}` : item.id}
+          data={listItems}
+          keyExtractor={listItemKey}
           ListHeaderComponent={showEvents && !showTalent ? (
             <View>
               {/* Following feed */}
@@ -588,15 +653,33 @@ export default function Discover() {
                 )}
               </View>
             </View>
-          ) : showTalent && !showEvents ? (
-            <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700', paddingHorizontal: 16, paddingBottom: 8, textTransform: 'uppercase', letterSpacing: 0.8 }}>
-              {talentResults.length} talent
-            </Text>
           ) : null}
-          renderItem={({ item }: any) => {
-            // Mixed mode: item has _type
-            if (item._type === 'talent' || (!item._type && showTalent && !showEvents)) {
-              const p: PerformerRecord = item._type ? item.data : item;
+          renderItem={({ item }) => {
+            if (item.type === 'talent-header') {
+              return (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 }}>
+                  <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                    {talentResults.length === 0 ? 'No talent found' : `${talentResults.length} talent`}
+                  </Text>
+                  <LayoutToggle value={talentLayout} onChange={pickTalentLayout} />
+                </View>
+              );
+            }
+            if (item.type === 'talent-cards') {
+              return (
+                <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginBottom: 10 }}>
+                  {item.performers.map(p => (
+                    <Link key={p.id} href={`/performer/${p.id}`} asChild>
+                      <Pressable style={{ flex: 1 }} testID="talent-card"><TalentCard performer={p} /></Pressable>
+                    </Link>
+                  ))}
+                  {/* Empty slots keep a short last line the same card size */}
+                  {Array.from({ length: columns - item.performers.length }, (_, i) => <View key={`empty-${i}`} style={{ flex: 1 }} />)}
+                </View>
+              );
+            }
+            if (item.type === 'talent-row') {
+              const p = item.performer;
               return (
                 <Link href={`/performer/${p.id}`} asChild>
                   <Pressable style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.border, gap: 12 }}>
@@ -621,8 +704,7 @@ export default function Discover() {
                 </Link>
               );
             }
-            // Event
-            const e: EventRecord = item._type ? item.data : item;
+            const e = item.event;
             const miles = eventDistance(e, area);
             return (
               <Link href={`/event/${e.id}`} asChild>
