@@ -87,13 +87,13 @@ export default function CreateEvent_Venue() {
             <Text style={{ color: s.text, fontWeight: '800' }}>City</Text>
             <TextInput value={venueCity} onChangeText={setVenueCity} placeholder="Portland" placeholderTextColor={C.textMuted} style={inputStyle} />
           </View>
-          <View style={{ width: 80 }}>
-            <Text style={{ color: s.text, fontWeight: '800' }}>State</Text>
+          <View style={{ width: 84 }}>
+            <Text style={{ color: s.text, fontWeight: '800' }}>State/Prov</Text>
             <TextInput value={venueState} onChangeText={setVenueState} placeholder="OR" placeholderTextColor={C.textMuted} autoCapitalize="characters" maxLength={2} style={inputStyle} />
           </View>
           <View style={{ width: 100 }}>
-            <Text style={{ color: s.text, fontWeight: '800' }}>ZIP</Text>
-            <TextInput value={venueZip} onChangeText={setVenueZip} placeholder="97201" placeholderTextColor={C.textMuted} keyboardType="number-pad" maxLength={10} style={inputStyle} />
+            <Text style={{ color: s.text, fontWeight: '800' }}>ZIP/Postal</Text>
+            <TextInput value={venueZip} onChangeText={setVenueZip} placeholder="97201" placeholderTextColor={C.textMuted} autoCapitalize="characters" autoCorrect={false} maxLength={10} style={inputStyle} />
           </View>
         </View>
 

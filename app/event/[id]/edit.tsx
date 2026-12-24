@@ -364,14 +364,14 @@ export default function EditEventScreen() {
               placeholderTextColor={C.textMuted} placeholder="City" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={labelStyle}>State</Text>
+            <Text style={labelStyle}>State/Prov</Text>
             <TextInput value={venueState} onChangeText={setVenueState} style={inputStyle}
               placeholderTextColor={C.textMuted} placeholder="CA" autoCapitalize="characters" maxLength={2} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={labelStyle}>Zip</Text>
+            <Text style={labelStyle}>ZIP/Postal</Text>
             <TextInput value={venueZip} onChangeText={setVenueZip} style={inputStyle}
-              placeholderTextColor={C.textMuted} placeholder="94103" keyboardType="numeric" maxLength={5} />
+              placeholderTextColor={C.textMuted} placeholder="94103" autoCapitalize="characters" autoCorrect={false} maxLength={10} />
           </View>
         </View>
 
